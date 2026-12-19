@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import { IconDashboard, IconClipboard, IconGauge, IconUpload, IconLogout, IconBolt, IconCheckShield, IconLogInOut, IconTrackInOut } from './Icons';
 import { APP_VERSION, COPYRIGHT_LINE } from '../config/appInfo';
+import { isAdminEmail } from '../config/access';
 import './navGroups.css';
 
 /* Ikon khusus menu bertingkat (dibuat di sini supaya Icons.jsx tidak perlu diubah). */
@@ -49,6 +50,8 @@ const MENU = [
 ];
 
 const FOREMAN_NAV_ITEM = { to: '/verifikasi', end: false, icon: IconCheckShield, label: 'Verifikasi' };
+// Hanya muncul untuk admin, di dalam grup Perawatan.
+const ECS3_NAV_ITEM = { to: '/ecs3', icon: IconClipboard, label: 'ECS-3' };
 
 const cocok = (path, to) => path === to || path.startsWith(to + '/');
 const grupAktif = (grup, path) => grup.children.some((c) => cocok(path, c.to));
@@ -61,13 +64,19 @@ export default function Sidebar() {
   const { user, logout, isForeman, foremanRole } = useAuth();
   const { pathname } = useLocation();
   const initial = (user?.name || user?.email || '?').trim().charAt(0).toUpperCase();
-  const menu = isForeman ? [...MENU, FOREMAN_NAV_ITEM] : MENU;
+  const isAdmin = isAdminEmail(user?.email);
+  const menu = useMemo(() => {
+    const dasar = isAdmin
+      ? MENU.map((m) => (m.key === 'perawatan' ? { ...m, children: [...m.children, ECS3_NAV_ITEM] } : m))
+      : MENU;
+    return isForeman ? [...dasar, FOREMAN_NAV_ITEM] : dasar;
+  }, [isAdmin, isForeman]);
 
   // Sidebar: grup yang berisi halaman aktif otomatis terbuka. Pilihan manual
   // teknisi (buka/tutup) tetap dihormati sampai pindah ke halaman di grup lain.
   const [terbuka, setTerbuka] = useState(() => {
     const init = {};
-    MENU.forEach((m) => { if (m.children) init[m.key] = grupAktif(m, pathname); });
+    menu.forEach((m) => { if (m.children) init[m.key] = grupAktif(m, pathname); });
     return init;
   });
   // Bottom nav HP: hanya 1 kotak pilihan yang terbuka pada satu waktu.
@@ -84,10 +93,10 @@ export default function Sidebar() {
     setSheet(null);
     setTerbuka((prev) => {
       const next = { ...prev };
-      MENU.forEach((m) => { if (m.children && grupAktif(m, pathname)) next[m.key] = true; });
+      menu.forEach((m) => { if (m.children && grupAktif(m, pathname)) next[m.key] = true; });
       return next;
     });
-  }, [pathname]);
+  }, [pathname, menu]);
 
   useEffect(() => {
     if (!sheet) return undefined;
