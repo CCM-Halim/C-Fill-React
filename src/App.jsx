@@ -18,6 +18,8 @@ import MasukKeluarJalurPage from './pages/MasukKeluarJalurPage';
 import VerifikasiIndex from './pages/VerifikasiIndex';
 import VerifikasiSite from './pages/VerifikasiSite';
 import PanduanProgressPage from './pages/PanduanProgressPage';
+import Ecs3Page from './pages/Ecs3Page';
+import { isAdminEmail } from './config/access';
 
 function AppShell() {
   const { user, isForeman, checkingSilent } = useAuth();
@@ -49,6 +51,9 @@ function AppShell() {
           <Route path="/entry-exit" element={<EntryExitPage />} />
           <Route path="/jalur" element={<MasukKeluarJalurPage />} />
           <Route path="/panduan" element={<PanduanProgressPage />} />
+          {isAdminEmail(user.email)
+            ? <Route path="/ecs3" element={<Ecs3Page />} />
+            : <Route path="/ecs3" element={<Navigate to="/" replace />} />}
           {isForeman ? (
             <>
               <Route path="/verifikasi" element={<VerifikasiIndex />} />
