@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import { muatTemplateEcs3, tulisEcs3 } from '../src/lib/ecs3Excel.js';
-import { kategoriLokasi, petaTemplate, bacaPekerjaan, susunIsian, totalPerBaris, namaFileEcs3 } from '../src/lib/ecs3.js';
+import { kategoriLokasi, petaTemplate, bacaPekerjaan, susunIsian, totalPerBaris, namaFileEcs3, pilihFolderTahunEcs3 } from '../src/lib/ecs3.js';
 
 // ---- template mini: 1 blok base/relay (3 item) + baris bulanan BTS & Relay + blok CCTV
 const baris = [
@@ -148,4 +148,16 @@ test('tulisEcs3: versi Completed mengisi Scheduled+Completed, Prepared hanya Sch
   assert.equal(num(prepared.getCell(16, 40).value), 0);
   assert.equal(num(lengkap.getCell(16, 10).value), 1);    // Completed: hanya yang Finish
   assert.equal(num(lengkap.getCell(16, 40).value), 1);
+});
+
+test('pilihFolderTahunEcs3: hanya folder bernama persis tahun tujuan', () => {
+  const entries = [
+    { id: 'a', name: '2026', mimeType: 'application/vnd.google-apps.folder' },
+    { id: 'b', name: '2027', mimeType: 'application/vnd.google-apps.folder' },
+    { id: 'c', name: '2028', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+    { id: 'd', name: 'Quality 2027', mimeType: 'application/vnd.google-apps.folder' },
+  ];
+  assert.equal(pilihFolderTahunEcs3(entries, 2027)?.id, 'b');
+  assert.equal(pilihFolderTahunEcs3(entries, 2028), null);
+  assert.equal(pilihFolderTahunEcs3([], 2027), null);
 });
