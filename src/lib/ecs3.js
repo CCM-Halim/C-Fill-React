@@ -246,3 +246,16 @@ export function totalPerBaris(sel) {
   }
   return total;
 }
+
+/**
+ * Pilih folder tahun dari daftar isi folder Drive: folder yang namanya persis
+ * tahun tujuan (mis. "2027"). Return entri foldernya, atau null kalau belum ada
+ * (pemanggil yang membuat foldernya). Entri non-folder dengan nama tahun
+ * (mis. file bernama "2027") tidak ikut terpilih.
+ */
+export function pilihFolderTahunEcs3(entries, tahun) {
+  const MIME_FOLDER = 'application/vnd.google-apps.folder';
+  return (entries || []).find((f) =>
+    String(f?.name || '').trim() === String(tahun) &&
+    (!f.mimeType || f.mimeType === MIME_FOLDER)) || null;
+}
