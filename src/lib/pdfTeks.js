@@ -24,7 +24,8 @@ async function muatPdfjs() {
 
 export async function ekstrakItemTeksPdf(arrayBuffer) {
   const pdfjs = await muatPdfjs();
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
+  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) });
+  const doc = await loadingTask.promise;
   try {
     const items = [];
     for (let p = 1; p <= doc.numPages; p++) {
@@ -44,6 +45,10 @@ export async function ekstrakItemTeksPdf(arrayBuffer) {
     }
     return items;
   } finally {
-    await doc.destroy();
+    // pdfjs-dist v6: PDFDocumentProxy tidak punya destroy() — yang punya
+    // adalah loadingTask. Kegagalan bersih-bersih tidak boleh menggagalkan
+    // ekstraksi yang sudah berhasil, jadi semua dijaga typeof + try/catch.
+    try { if (typeof doc.cleanup === 'function') await doc.cleanup(); } catch { /* abaikan */ }
+    try { if (typeof loadingTask.destroy === 'function') await loadingTask.destroy(); } catch { /* abaikan */ }
   }
 }
