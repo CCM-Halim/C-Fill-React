@@ -13,7 +13,7 @@ import { resolveTabName, readRawRange } from './sheetsApi';
 import { parseJadwalItems } from './jadwalProgress';
 import {
   ringkasProgress, pekerjaanLuarRencana, hitungKehadiran,
-  pilihCpBulan, pilihGangguanLaporan, parseBarisCpDariItemPdf,
+  pilihCpBulan, pilihGangguanLaporan, parseBarisCpDariItemPdf, susunDetailCp,
 } from './laporanBulanan';
 
 export const CP_FOLDER_ID =
@@ -59,9 +59,10 @@ export async function muatDataLaporan(bulanIdx, tahun, onStatus = () => {}) {
 
   onStatus('Membaca sheet Shift BIPO...');
   let personel = [];
+  let shiftRows = null; // dipakai lagi untuk jumlah shift malam per tanggal CP
   try {
     const tabShift = await resolveTabName(jadwalId, ['Shift BIPO']);
-    const shiftRows = await readRawRange(jadwalId, tabShift, 'A1:AL40');
+    shiftRows = await readRawRange(jadwalId, tabShift, 'A1:AL40');
     const kehadiran = hitungKehadiran(shiftRows, { bulanIdx, tahun });
     if (kehadiran.error) peringatan.push(kehadiran.error);
     personel = kehadiran.daftar;
@@ -102,11 +103,17 @@ export async function muatDataLaporan(bulanIdx, tahun, onStatus = () => {}) {
       if (!pdf || !c.id) continue;
       onStatus(`Membaca isi PDF CP ${c.noCp || c.namaFile}...`);
       try {
-        const items = await ekstrakItemTeksPdf(await downloadFileArrayBuffer(c.id));
-        const hasil = parseBarisCpDariItemPdf(items);
+        const itemPdf = await ekstrakItemTeksPdf(await downloadFileArrayBuffer(c.id));
+        const hasil = parseBarisCpDariItemPdf(itemPdf);
         peringatan.push(...hasil.peringatan.map((w) => `${c.namaFile}: ${w}`));
         if (hasil.daftar.length) {
-          c.detail = hasil.daftar.map((d) => d.detail).join('; ');
+          // X dari shift malam BIPO & Q dari lokasi jadwal tanggal CP;
+          // Y/Z dari PDF (Z jadi "Perawatan <tag>" bila jadwal bertag).
+          c.detail = hasil.daftar.map((d) => {
+            const susun = susunDetailCp(d, { shiftRows, jadwalItems: items });
+            peringatan.push(...susun.peringatan.map((w) => `${c.namaFile}: ${w}`));
+            return susun.detail;
+          }).join('; ');
           c.detailDariPdf = true;
           if (hasil.daftar[0].tanggal) c.tanggal = hasil.daftar[0].tanggal;
           if (hasil.daftar.length > 1) {

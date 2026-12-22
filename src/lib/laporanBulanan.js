@@ -6,14 +6,17 @@
  *   - Progres pekerjaan      : Jadwal Kunjungan MR bulan laporan (tag 1M/3M/6M/1Y)
  *   - Down Grade C3          : dikosongkan (ranah UPT lain)
  *   - Gangguan               : Log Book Gangguan (Open lama terakumulasi + bulan laporan)
- *   - Perintah kerja (CP)    : file di folder Drive CP konstruksi
+ *   - Perintah kerja (CP)    : PDF di folder Drive CP (No urut & pekerjaan),
+ *                              jumlah personil dari shift malam Shift BIPO dan
+ *                              lokasi dari Jadwal Kunjungan MR tanggal CP itu
  *   - Pekerjaan luar rencana : baris Jadwal Kunjungan MR tanpa tag 1M/3M/6M/1Y
  *   - Kondisi personel       : sheet "Shift BIPO" di spreadsheet jadwal yang sama
  *   - Tegalluar & NMC        : baris tabel progres dibiarkan kosong
  */
 import { computePeriodProgress, parsePeriodTags, isFinished, PERIODS } from './jadwalProgress.js';
-import { parseTanggalJadwal } from './rencanaKerja.js';
+import { parseTanggalJadwal, sameDay } from './rencanaKerja.js';
 import { STATUS, STATUS_LABEL, parseTanggal } from './gangguanLog.js';
+import { personilPadaShift } from './shiftBipo.js';
 
 export const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
   'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -305,9 +308,13 @@ export function pilihGangguanLaporan(items, { bulanIdx, tahun }) {
  * "Unit Kerja dan Penanggung Jawab". Template detail dari pengguna:
  *   "X orang dikerahkan untuk melaksanakan pekerjaan ke-3 kereta cepat
  *    Jakarta-Bandung (Rencana Konstruksi No.Y): Z di Q"
- *   X = Jumlah Personel, Y = nomor urut (kolom No) baris itu,
+ *   X = Jumlah Personel di PDF, Y = nomor urut (kolom No) baris itu,
  *   Z = pekerjaannya (kalau ada tag 1M/3M/6M/1Y: "Perawatan 1M, 3M, 6M"),
  *   Q = Lokasi Konstruksi (+ rentang km dari Item Konstruksi bila ada).
+ * Detail akhir TIDAK memakai X/Q dari PDF: koreksi pengguna 22 Des 2026,
+ * X = total shift malam Shift BIPO tanggal CP dan Q = lokasi Jadwal
+ * Kunjungan MR tanggal itu — lihat susunDetailCp(). Nilai PDF di sini hanya
+ * cadangan bila dua sumber itu tidak ada. Y dan Z tetap dari PDF.
  *
  * Input: item teks pdfjs [{str, x, y, page, lebar}] — x/y dalam poin PDF,
  * y dari ATAS halaman, lebar = lebar halaman. Kolom dikenali dari posisi x
@@ -400,10 +407,118 @@ export function parseBarisCpDariItemPdf(items, { namaPenanggung = 'Dandy Puji' }
       `${jumlahPersonel} orang dikerahkan untuk melaksanakan pekerjaan ke-3 ` +
       `kereta cepat Jakarta-Bandung (Rencana Konstruksi No.${noUrut ?? '?'}): ` +
       `${z} di ${q}`;
-    daftar.push({ noUrut, tanggal, jumlahPersonel, lokasi, item, detail });
+    daftar.push({
+      noUrut, tanggal, jumlahPersonel, lokasi, lokasiPdf: q,
+      item, pekerjaan: z, detail,
+    });
   }
   if (kandidat.length && !daftar.length) {
     peringatan.push(`Nama "${namaPenanggung}" ditemukan di PDF CP, tapi baris Indonesianya tidak terbaca lengkap.`);
   }
   return { daftar, peringatan };
+}
+
+/**
+ * Total personil shift malam yang berangkat pada tanggal CP, dari sheet
+ * Shift BIPO: kode M dan PM (kodeKeShift di shiftBipo.js). Return
+ * { jumlah, nama, error } — jumlah null bila sheet/tanggal tidak ditemukan
+ * atau tidak ada satu pun yang shift malam (dianggap data belum terisi).
+ */
+export function hitungShiftMalam(rows, tanggal) {
+  if (!tanggal) return { jumlah: null, nama: [], error: 'Tanggal CP tidak terbaca dari PDF.' };
+  if (!rows?.length) return { jumlah: null, nama: [], error: 'Sheet Shift BIPO tidak terbaca.' };
+  const hasil = personilPadaShift(rows, tanggal, 'malam');
+  if (hasil.error) return { jumlah: null, nama: [], error: hasil.error };
+  if (!hasil.nama.length) {
+    return {
+      jumlah: null, nama: [],
+      error: `Tidak ada personil shift malam (M/PM) di Shift BIPO tanggal ${formatTanggalSingkat(tanggal)}.`,
+    };
+  }
+  return { jumlah: hasil.nama.length, nama: hasil.nama, error: null };
+}
+
+/** ["K6"] -> "K6"; ["K6","K10"] -> "K6 dan K10"; 3+ -> "A, B, dan C". */
+export function gabungLokasi(lokasi) {
+  const daftar = (lokasi || []).filter(Boolean);
+  if (daftar.length <= 1) return daftar[0] || '';
+  return `${daftar.slice(0, -1).join(', ')} dan ${daftar[daftar.length - 1]}`;
+}
+
+/**
+ * Lokasi pekerjaan + tag periode dari baris Jadwal Kunjungan MR pada satu
+ * tanggal. Lokasi unik (kolom lokasi MR-ECS3, mis. "K75+500") urut kemunculan
+ * pertama; tags = gabungan tag Kegiatan semua baris tanggal itu, urut
+ * 1M/3M/6M/1Y. Return { lokasi: [], teks, tags: [], jumlahBaris }.
+ */
+export function lokasiJadwalPadaTanggal(items, tanggal) {
+  const kosong = { lokasi: [], teks: '', tags: [], jumlahBaris: 0 };
+  if (!tanggal) return kosong;
+  const lokasi = [];
+  const terlihat = new Set();
+  const tags = new Set();
+  let jumlahBaris = 0;
+  for (const it of items || []) {
+    const d = parseTanggalJadwal(it.tanggal);
+    if (!d || !sameDay(d, tanggal)) continue;
+    jumlahBaris += 1;
+    const lok = String(it.lokasi || '').trim().replace(/\s+/g, ' ');
+    if (lok && !terlihat.has(lok.toLowerCase())) {
+      terlihat.add(lok.toLowerCase());
+      lokasi.push(lok);
+    }
+    for (const t of parsePeriodTags(it.kegiatan)) tags.add(t);
+  }
+  return {
+    lokasi,
+    teks: gabungLokasi(lokasi),
+    tags: PERIODS.filter((p) => tags.has(p)),
+    jumlahBaris,
+  };
+}
+
+/**
+ * Susun detail CP akhir dari satu baris PDF (hasil parseBarisCpDariItemPdf)
+ * dengan koreksi pengguna 22 Des 2026:
+ *   X = total shift malam Shift BIPO pada tanggal CP (bukan Jumlah Personel
+ *       di PDF); tidak ketemu -> pakai angka PDF + peringatan.
+ *   Y = nomor urut baris Dandy Puji di PDF.
+ *   Z = "Perawatan <tag>" bila baris jadwal tanggal itu punya tag
+ *       1M/3M/6M/1Y; kalau tidak, pekerjaan dari Item Konstruksi PDF.
+ *   Q = lokasi Jadwal Kunjungan MR tanggal itu (mis. "K6 dan K10"), bukan
+ *       Lokasi Konstruksi/km di PDF; tidak ada baris jadwal -> pakai PDF +
+ *       peringatan.
+ * Return { detail, peringatan, jumlahPersonel, lokasi, pekerjaan }.
+ */
+export function susunDetailCp(baris, { shiftRows = null, jadwalItems = null } = {}) {
+  const peringatan = [];
+  const tanggal = baris?.tanggal || null;
+  const tglTeks = tanggal ? formatTanggalSingkat(tanggal) : '(tanggal tidak terbaca)';
+
+  const malam = hitungShiftMalam(shiftRows, tanggal);
+  let jumlahPersonel = malam.jumlah;
+  if (jumlahPersonel === null) {
+    jumlahPersonel = baris?.jumlahPersonel ?? null;
+    peringatan.push(
+      `Jumlah personil CP ${tglTeks} diambil dari PDF (${jumlahPersonel ?? '?'} orang): ${malam.error}`);
+  }
+
+  const jadwal = lokasiJadwalPadaTanggal(jadwalItems, tanggal);
+  let lokasi = jadwal.teks;
+  if (!lokasi) {
+    lokasi = baris?.lokasiPdf || baris?.lokasi || '';
+    peringatan.push(
+      `Lokasi CP ${tglTeks} diambil dari PDF ("${lokasi}"): ` +
+      'tidak ada baris Jadwal Kunjungan MR pada tanggal itu.');
+  }
+
+  const pekerjaan = jadwal.tags.length
+    ? `Perawatan ${jadwal.tags.join(', ')}`
+    : (baris?.pekerjaan || pekerjaanDariItem(baris?.item || ''));
+
+  const detail =
+    `${jumlahPersonel ?? '?'} orang dikerahkan untuk melaksanakan pekerjaan ke-3 ` +
+    `kereta cepat Jakarta-Bandung (Rencana Konstruksi No.${baris?.noUrut ?? '?'}): ` +
+    `${pekerjaan} di ${lokasi}`;
+  return { detail, peringatan, jumlahPersonel, lokasi, pekerjaan };
 }
