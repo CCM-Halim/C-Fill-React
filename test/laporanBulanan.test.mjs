@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ringkasProgress, pekerjaanLuarRencana, hitungKehadiran,
   parseNamaFileCp, pilihCpBulan, pilihGangguanLaporan, namaFileLaporan,
+  parseBarisCpDariItemPdf,
 } from '../src/lib/laporanBulanan.js';
 import { buatDocxLaporan } from '../src/lib/laporanBulananDocx.js';
 
@@ -146,4 +147,64 @@ test('buatDocxLaporan menghasilkan .docx yang tidak kosong', async () => {
     rencanaBulanDepan: ['Perawatan rutin'],
   });
   assert.ok(blob.size > 1000);
+});
+
+// Item teks meniru keluaran pdfjs dari PDF CP asli 12_20_KCIC CP NO.354-26
+// (A3 lanskap 1191x842, halaman 4): sub-baris Mandarin lalu Indonesia,
+// baris Dandy Puji No.9. Koordinat disederhanakan dari ekstraksi sungguhan.
+const itemPdf = (str, x, y) => ({ str, x, y, page: 4, lebar: 1191 });
+const FIXTURE_CP = [
+  // sub-baris Mandarin No.9 (harus dilewati)
+  itemPdf('卡拉旺站至帕达拉朗站间上、下行线，KCIC 通信部在', 303, 356),
+  itemPdf('KCIC 通信部', 848, 356),
+  itemPdf('Dandy Puji', 851, 372),
+  itemPdf('人员数量：10', 1017, 388),
+  // sub-baris Indonesia No.9
+  itemPdf('Petak jalan antara Stasiun Karawang s.d Stasiun', 303, 404),
+  itemPdf('Stasiun', 96, 412),
+  itemPdf('KCIC Biro', 854, 412),
+  itemPdf('9', 23, 419),
+  itemPdf('Padalarang jalur atas dan jalur bawah, KCIC Biro', 303, 419),
+  itemPdf('Pintu Akses:', 1017, 419),
+  itemPdf('Karawang', 93, 427),
+  itemPdf('Telecommunication melaksanakan pekerjaan', 303, 435),
+  itemPdf('20/12', 45, 435),
+  itemPdf('17#-46#', 1032, 435),
+  itemPdf('s.d.', 105, 443),
+  itemPdf('pemeriksaan dan pemeliharaan peralatan', 303, 451),
+  itemPdf('/2026', 45, 451),
+  itemPdf('Stasiun', 96, 458),
+  itemPdf('Dandy Puji', 851, 458),
+  itemPdf('telecommunication di area km 42+386 s.d. 49+000, km', 303, 466),
+  itemPdf('Personel: 10', 1017, 466),
+  itemPdf('Padalarang', 87, 474),
+  itemPdf('51+625 s.d. km 108+918.', 303, 482),
+];
+
+test('parseBarisCpDariItemPdf: baris Dandy Puji jadi detail sesuai template', () => {
+  const { daftar, peringatan } = parseBarisCpDariItemPdf(FIXTURE_CP);
+  assert.equal(peringatan.length, 0);
+  assert.equal(daftar.length, 1);
+  assert.equal(daftar[0].noUrut, 9);
+  assert.equal(daftar[0].jumlahPersonel, 10);
+  assert.equal(daftar[0].tanggal.getDate(), 20);
+  assert.equal(daftar[0].tanggal.getMonth(), 11);
+  assert.equal(daftar[0].detail,
+    '10 orang dikerahkan untuk melaksanakan pekerjaan ke-3 kereta cepat ' +
+    'Jakarta-Bandung (Rencana Konstruksi No.9): pemeriksaan dan pemeliharaan ' +
+    'peralatan telecommunication di Stasiun Karawang s.d. Stasiun Padalarang ' +
+    '(km 42+386 s.d. 49+000, km 51+625 s.d. km 108+918)');
+});
+
+test('parseBarisCpDariItemPdf: tag periode jadi "Perawatan 1M, 3M, 6M"', () => {
+  const items = FIXTURE_CP.map((it) => it.str.startsWith('pemeriksaan')
+    ? { ...it, str: 'Perawatan 1M, 3M, 6M peralatan telecommunication' } : it);
+  const { daftar } = parseBarisCpDariItemPdf(items);
+  assert.match(daftar[0].detail, /: Perawatan 1M, 3M, 6M di Stasiun Karawang/);
+});
+
+test('parseBarisCpDariItemPdf: nama tidak ada -> daftar kosong', () => {
+  const { daftar } = parseBarisCpDariItemPdf(
+    FIXTURE_CP.filter((it) => !it.str.includes('Dandy')));
+  assert.equal(daftar.length, 0);
 });
