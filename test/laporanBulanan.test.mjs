@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   ringkasProgress, pekerjaanLuarRencana, hitungKehadiran,
   parseNamaFileCp, pilihCpBulan, pilihGangguanLaporan, namaFileLaporan,
-  parseBarisCpDariItemPdf,
+  parseBarisCpDariItemPdf, hitungShiftMalam, lokasiJadwalPadaTanggal,
+  gabungLokasi, susunDetailCp,
 } from '../src/lib/laporanBulanan.js';
 import { buatDocxLaporan } from '../src/lib/laporanBulananDocx.js';
 
@@ -207,4 +208,91 @@ test('parseBarisCpDariItemPdf: nama tidak ada -> daftar kosong', () => {
   const { daftar } = parseBarisCpDariItemPdf(
     FIXTURE_CP.filter((it) => !it.str.includes('Dandy')));
   assert.equal(daftar.length, 0);
+});
+
+// Shift BIPO Desember 2026: tanggal 20 ada M, PM, P, S, L, C.
+const SHIFT_ROWS = (() => {
+  const header = ['No', 'Nama', 'NIP', 'Kontak',
+    ...Array.from({ length: 31 }, (_, i) => `${String(i + 1).padStart(2, '0')}/12`)];
+  const orang = (nama, kode20) => {
+    const r = ['', nama, '', ''];
+    for (let d = 1; d <= 31; d++) r.push(d === 20 ? kode20 : '');
+    return r;
+  };
+  return [header,
+    orang('Andi', 'M'), orang('Budi', 'PM'), orang('Citra', 'M'),
+    orang('Dedi', 'P'), orang('Eka', 'S'), orang('Fajar', 'L'), orang('Gita', 'C'),
+    ['', '', '', '']];
+})();
+
+const JADWAL_20_DES = [
+  item('1M, 3M', 'Finish', { tanggal: 'Minggu,20 Desember 2026', lokasi: 'K6' }),
+  item('6M', 'Finish', { tanggal: 'Minggu,20 Desember 2026', lokasi: 'K10' }),
+  item('1M, 3M, 6M', 'Finish', { tanggal: 'Minggu,20 Desember 2026', lokasi: 'K6' }), // duplikat lokasi
+  item('1Y', 'Finish', { tanggal: 'Senin,21 Desember 2026', lokasi: 'K75+500' }), // tanggal lain
+];
+
+test('hitungShiftMalam: hanya M dan PM pada tanggal CP yang dihitung', () => {
+  const r = hitungShiftMalam(SHIFT_ROWS, new Date(2026, 11, 20));
+  assert.equal(r.error, null);
+  assert.equal(r.jumlah, 3);
+  assert.deepEqual(r.nama, ['Andi', 'Budi', 'Citra']);
+
+  const takAda = hitungShiftMalam(SHIFT_ROWS, new Date(2026, 10, 20)); // bulan lain
+  assert.equal(takAda.jumlah, null);
+  assert.ok(takAda.error);
+
+  const kosong = hitungShiftMalam(SHIFT_ROWS, new Date(2026, 11, 21)); // tak ada M/PM
+  assert.equal(kosong.jumlah, null);
+  assert.match(kosong.error, /shift malam/);
+
+  assert.equal(hitungShiftMalam(null, new Date(2026, 11, 20)).jumlah, null);
+  assert.equal(hitungShiftMalam(SHIFT_ROWS, null).jumlah, null);
+});
+
+test('lokasiJadwalPadaTanggal: lokasi unik + gabungan tag terurut', () => {
+  const r = lokasiJadwalPadaTanggal(JADWAL_20_DES, new Date(2026, 11, 20));
+  assert.deepEqual(r.lokasi, ['K6', 'K10']);
+  assert.equal(r.teks, 'K6 dan K10');
+  assert.deepEqual(r.tags, ['1M', '3M', '6M']);
+  assert.equal(r.jumlahBaris, 3);
+
+  const kosong = lokasiJadwalPadaTanggal(JADWAL_20_DES, new Date(2026, 11, 25));
+  assert.equal(kosong.teks, '');
+  assert.deepEqual(kosong.tags, []);
+
+  assert.equal(gabungLokasi(['K75+500']), 'K75+500');
+  assert.equal(gabungLokasi(['K6', 'K10', 'K14']), 'K6, K10 dan K14');
+  assert.equal(gabungLokasi([]), '');
+});
+
+test('susunDetailCp: X shift malam, Q lokasi jadwal, Z Perawatan dari tag', () => {
+  const { daftar } = parseBarisCpDariItemPdf(FIXTURE_CP); // No.9, 20/12/2026, PDF: 10 orang
+  const r = susunDetailCp(daftar[0], { shiftRows: SHIFT_ROWS, jadwalItems: JADWAL_20_DES });
+  assert.equal(r.peringatan.length, 0);
+  assert.equal(r.detail,
+    '3 orang dikerahkan untuk melaksanakan pekerjaan ke-3 kereta cepat ' +
+    'Jakarta-Bandung (Rencana Konstruksi No.9): Perawatan 1M, 3M, 6M di K6 dan K10');
+});
+
+test('susunDetailCp: tanpa tag jadwal, Z tetap pekerjaan dari PDF', () => {
+  const { daftar } = parseBarisCpDariItemPdf(FIXTURE_CP);
+  const jadwalTanpaTag = [
+    item('', 'Finish', { tanggal: 'Minggu,20 Desember 2026', lokasi: 'K75+500', detail: 'Perbaikan kabel' }),
+  ];
+  const r = susunDetailCp(daftar[0], { shiftRows: SHIFT_ROWS, jadwalItems: jadwalTanpaTag });
+  assert.equal(r.detail,
+    '3 orang dikerahkan untuk melaksanakan pekerjaan ke-3 kereta cepat ' +
+    'Jakarta-Bandung (Rencana Konstruksi No.9): pemeriksaan dan pemeliharaan ' +
+    'peralatan telecommunication di K75+500');
+});
+
+test('susunDetailCp: BIPO/jadwal tidak ada -> cadangan PDF + peringatan', () => {
+  const { daftar } = parseBarisCpDariItemPdf(FIXTURE_CP);
+  const r = susunDetailCp(daftar[0], { shiftRows: null, jadwalItems: [] });
+  assert.equal(r.detail, daftar[0].detail); // persis detail PDF lama
+  assert.equal(r.jumlahPersonel, 10);
+  assert.equal(r.peringatan.length, 2);
+  assert.match(r.peringatan[0], /diambil dari PDF \(10 orang\)/);
+  assert.match(r.peringatan[1], /Lokasi CP .* diambil dari PDF/);
 });
