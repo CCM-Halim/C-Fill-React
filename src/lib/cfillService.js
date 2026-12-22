@@ -788,18 +788,22 @@ export async function getAllLogGangguan() {
     return { available: false, reason: 'VITE_LOG_GANGGUAN_FILE_ID belum diatur di .env' };
   }
   const tabs = await listSheetTabs(LOG_GANGGUAN_FILE_ID);
-  // Dibaca paralel: 6 tab, masing-masing 1 request. Kalau salah satu tab gagal
-  // (mis. nama tabnya aneh), tab itu dilewati dan dicatat - bukan bikin seluruh
-  // Dashboard kosong.
-  const hasil = await Promise.all(tabs.map(async (tab) => {
+  // Dibaca BERURUTAN, bukan paralel: kuota baca Sheets API cuma 60
+  // request/menit/pengguna, dan halaman lain (Dashboard, Laporan Bulanan)
+  // membaca banyak range dalam waktu berdekatan - tembakan paralel 6 tab +
+  // resolveTabName per tab (1 request metadata lagi per tab) gampang
+  // menabrak 429. Nama tab dari listSheetTabs sudah persis, jadi tidak perlu
+  // resolveTabName. Kalau salah satu tab gagal, tab itu dilewati dan dicatat
+  // - bukan bikin seluruh Dashboard kosong.
+  const hasil = [];
+  for (const tab of tabs) {
     try {
-      const resolved = await resolveTabName(LOG_GANGGUAN_FILE_ID, tab);
-      const rows = await readRawRange(LOG_GANGGUAN_FILE_ID, resolved, LOG_GANGGUAN_RANGE);
-      return { tab, rows, error: null };
+      const rows = await readRawRange(LOG_GANGGUAN_FILE_ID, tab, LOG_GANGGUAN_RANGE);
+      hasil.push({ tab, rows, error: null });
     } catch (e) {
-      return { tab, rows: [], error: e.message };
+      hasil.push({ tab, rows: [], error: e.message });
     }
-  }));
+  }
 
   const items = [];
   const gagal = [];

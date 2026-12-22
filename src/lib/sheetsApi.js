@@ -30,23 +30,50 @@ async function fetchUlang(url, options = {}) {
   }
 }
 
+// Kuota baca Sheets API: 60 request/menit/pengguna. Halaman yang membaca
+// banyak tab/range sekaligus (Dashboard, Laporan Bulanan) gampang menabraknya
+// dan Google membalas 429 RESOURCE_EXHAUSTED. Request BACA (GET) aman diulang:
+// tunggu makin lama (5, 15, 30, 60 detik) sampai jendela kuota bergeser.
+// Request TULIS tidak diulang otomatis - kalau sebenarnya sudah tertulis tapi
+// balasannya 429, pengulangan bisa menulis dua kali; biar pengguna yang
+// memutuskan mengulang.
+const TUNGGU_429_MS = [5000, 15000, 30000, 60000];
+
 async function sheetsFetch(path, options = {}) {
+  const metode = String(options.method || 'GET').toUpperCase();
+  const baca = metode === 'GET';
   let headers = { ...(options.headers || {}), ...(await authHeaders()) };
-  let res = await fetchUlang(SHEETS_BASE + path, { ...options, headers });
-  if (res.status === 401) {
-    // Token ditolak Google: coba SEKALI dengan token baru.
-    headers = { ...(options.headers || {}), ...(await authHeaders(true)) };
-    res = await fetchUlang(SHEETS_BASE + path, { ...options, headers });
-    if (res.status === 401) throw new Error('Sesi login Google tidak valid. Tekan Keluar lalu login ulang.');
-  }
-  if (!res.ok) {
-    const body = await res.text();
-    if (res.status === 403 && /ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficient authentication scopes/i.test(body)) {
-      throw new Error('Izin Google Spreadsheet belum diberikan. Tekan Keluar, login ulang, lalu CENTANG SEMUA izin (Drive & Spreadsheet) di layar Google.');
+  let tokenDisegarkan = false;
+
+  for (let percobaan = 0; ; percobaan++) {
+    let res = await fetchUlang(SHEETS_BASE + path, { ...options, headers });
+    if (res.status === 401 && !tokenDisegarkan) {
+      // Token ditolak Google: coba SEKALI dengan token baru.
+      tokenDisegarkan = true;
+      headers = { ...(options.headers || {}), ...(await authHeaders(true)) };
+      res = await fetchUlang(SHEETS_BASE + path, { ...options, headers });
+      if (res.status === 401) throw new Error('Sesi login Google tidak valid. Tekan Keluar lalu login ulang.');
     }
-    throw new Error('Sheets API error ' + res.status + ': ' + body);
+    if (res.status === 429) {
+      if (baca && percobaan < TUNGGU_429_MS.length) {
+        await new Promise((r) => setTimeout(r, TUNGGU_429_MS[percobaan]));
+        continue;
+      }
+      throw new Error(
+        'Kuota baca Google Sheets habis sesaat (batas 60 permintaan per menit). ' +
+        'Tunggu sekitar 1 menit lalu coba lagi.' +
+        (baca ? '' : ' Data belum tentu tertulis - periksa dulu sebelum mengulang.')
+      );
+    }
+    if (!res.ok) {
+      const body = await res.text();
+      if (res.status === 403 && /ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficient authentication scopes/i.test(body)) {
+        throw new Error('Izin Google Spreadsheet belum diberikan. Tekan Keluar, login ulang, lalu CENTANG SEMUA izin (Drive & Spreadsheet) di layar Google.');
+      }
+      throw new Error('Sheets API error ' + res.status + ': ' + body);
+    }
+    return res.json();
   }
-  return res.json();
 }
 
 function colLetter(colIndex) {
