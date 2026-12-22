@@ -1,0 +1,297 @@
+/**
+ * laporanBulanan.js — logika murni (tanpa jaringan) untuk Laporan Bulanan
+ * UPT CCM Halim. Template acuan: Laporan_Bulanan_UPT_CCM_Halim_November_2026.docx
+ *
+ * Sumber data per bagian (keputusan pengguna 21 Des 2026):
+ *   - Progres pekerjaan      : Jadwal Kunjungan MR bulan laporan (tag 1M/3M/6M/1Y)
+ *   - Down Grade C3          : dikosongkan (ranah UPT lain)
+ *   - Gangguan               : Log Book Gangguan (Open lama terakumulasi + bulan laporan)
+ *   - Perintah kerja (CP)    : file di folder Drive CP konstruksi
+ *   - Pekerjaan luar rencana : baris Jadwal Kunjungan MR tanpa tag 1M/3M/6M/1Y
+ *   - Kondisi personel       : sheet "Shift BIPO" di spreadsheet jadwal yang sama
+ *   - Tegalluar & NMC        : baris tabel progres dibiarkan kosong
+ */
+import { computePeriodProgress, parsePeriodTags, isFinished, PERIODS } from './jadwalProgress.js';
+import { parseTanggalJadwal } from './rencanaKerja.js';
+import { STATUS, STATUS_LABEL, parseTanggal } from './gangguanLog.js';
+
+export const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
+  'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+export const LABEL_PERIODE = { '1M': 'Bulanan', '3M': '3 Bulanan', '6M': '6 Bulanan', '1Y': 'Tahunan' };
+
+export const KONDISI_UMUM_BAWAAN = 'Kondisi peralatan communication secara umum normal, tidak ada kerusakan.';
+
+export const KENDALA_BAWAAN = [
+  'Akses pintu darurat K78 dipenuhi rumput gajah yang tebal. Posisi tanah curam sehingga tim CCM Halim sulit untuk memotongnya.',
+  'CCTV outlet tunnel 4 terhalang oleh rumput. Sudah dilakukan preventif dengan memotong rumput, tetapi karena rumput yang tebal dan ruang gerak terbatas menjadikan kendala bagi tim CCM Halim',
+  'Perlu mesin pemotong rumput bertenaga motor',
+];
+
+export const RENCANA_BULAN_DEPAN_BAWAAN = [
+  'Rencana perawatan rutin',
+  'Memperkuat pelatihan teknis seluruh personel',
+  'Memperkuat pelatihan tanggap darurat seluruh personel',
+  'Memperkuat koordinasi dengan Biro lainnya untuk penanganan gangguan diluar Telekomunikasi',
+];
+
+export function namaFileLaporan(bulanIdx, tahun) {
+  return `Laporan_Bulanan_UPT_CCM_Halim_${BULAN_ID[bulanIdx]}_${tahun}.docx`;
+}
+
+/** Tanggal terakhir bulan laporan (untuk tanda tangan). */
+export function tanggalAkhirBulan(bulanIdx, tahun) {
+  return new Date(tahun, bulanIdx + 1, 0);
+}
+
+/** Date -> "30 November 2026". */
+export function formatTanggalPanjang(d) {
+  return `${d.getDate()} ${BULAN_ID[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/** {day,month,year} | Date -> "08/02/2026"; null -> "-". */
+export function formatTanggalSingkat(t) {
+  if (!t) return '-';
+  const d = t instanceof Date
+    ? { day: t.getDate(), month: t.getMonth() + 1, year: t.getFullYear() }
+    : t;
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.day)}/${p(d.month)}/${d.year}`;
+}
+
+/**
+ * Tabel progres Halim dari item jadwal (hasil parseJadwalItems).
+ * Format sel template "Rencana/Realisasi" (mis. 46/46): rencana = total baris
+ * bertag periode itu, realisasi = yang Status Kegiatan-nya Finish. Satu baris
+ * multi-tag (mis. "1M, 3M, 6M") dihitung di tiap periode, sama seperti
+ * computePeriodProgress / Dashboard. Persen keseluruhan = total realisasi /
+ * total rencana semua periode.
+ */
+export function ringkasProgress(items) {
+  const breakdown = computePeriodProgress([...(items || [])]);
+  const perPeriode = {};
+  let totalRencana = 0;
+  let totalRealisasi = 0;
+  for (const p of PERIODS) {
+    const rencana = breakdown[p].total;
+    const realisasi = breakdown[p].finished;
+    perPeriode[p] = { rencana, realisasi, teks: `${rencana}/${realisasi}` };
+    totalRencana += rencana;
+    totalRealisasi += realisasi;
+  }
+  const persen = totalRencana > 0 ? Math.round((totalRealisasi / totalRencana) * 100) : 0;
+  return { perPeriode, totalRencana, totalRealisasi, persen };
+}
+
+export function kalimatProgress(bulanIdx, tahun, persen) {
+  return `Status pekerjaan di Biro Communication bulan ${BULAN_ID[bulanIdx]} ${tahun} ` +
+    `Telah diselesaikan dengan tingkat penyelesaian ${persen}%.`;
+}
+
+/**
+ * Pekerjaan di luar rencana: baris jadwal bulan laporan yang Kegiatan-nya
+ * tidak memuat tag 1M/3M/6M/1Y (kosong atau teks lain). Baris yang tanggalnya
+ * tidak terbaca / di luar bulan laporan tidak dimasukkan, tapi dilaporkan
+ * sebagai peringatan supaya tidak hilang diam-diam.
+ */
+export function pekerjaanLuarRencana(items, { bulanIdx, tahun }) {
+  const daftar = [];
+  const peringatan = [];
+  for (const it of items || []) {
+    if (parsePeriodTags(it.kegiatan).length > 0) continue;
+    const detail = String(it.detail || '').trim();
+    const kegiatan = String(it.kegiatan || '').trim();
+    if (!detail && !kegiatan) continue; // baris lokasi saja, bukan pekerjaan
+    const tanggal = parseTanggalJadwal(it.tanggal);
+    if (!tanggal) {
+      peringatan.push(`Pekerjaan luar rencana di ${it.lokasi} tanggalnya tidak terbaca ("${it.tanggal || ''}"), tidak dimasukkan.`);
+      continue;
+    }
+    if (tanggal.getMonth() !== bulanIdx || tanggal.getFullYear() !== tahun) continue;
+    daftar.push({
+      tanggal,
+      detail: detail || kegiatan,
+      lokasi: it.lokasi,
+      kegiatan,
+      status: it.status,
+      selesai: isFinished(it.status),
+      catatan: String(it.keterangan || '').trim() ||
+        (isFinished(it.status) ? 'pekerjaan dilakukan dengan baik' : ''),
+    });
+  }
+  daftar.sort((a, b) => a.tanggal - b.tanggal || String(a.lokasi).localeCompare(String(b.lokasi)));
+  return { daftar, peringatan };
+}
+
+/**
+ * Kehadiran personel dari sheet Shift BIPO (rows mulai kolom A, sama seperti
+ * personilBertugas). Kode: P/S/M/PM (dan gabungan huruf P/S/M lain) = hadir,
+ * C = cuti, SK / "Sakit" = sakit, L = libur (tidak dihitung). Kode lain yang
+ * tidak dikenal dikumpulkan sebagai peringatan. Yang dihitung jumlah TANGGAL
+ * berbeda per orang di bulan laporan (PM tetap 1 hari hadir).
+ */
+export function hitungKehadiran(rows, { bulanIdx, tahun }) {
+  const bulan = bulanIdx + 1;
+  let hdr = -1;
+  let kolomTanggal = []; // [{kol, hari}]
+  for (let r = 0; r < (rows || []).length && hdr < 0; r++) {
+    const row = rows[r] || [];
+    const cocok = [];
+    row.forEach((c, kol) => {
+      const m = String(c || '').trim().match(/^(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?:\D|$)/);
+      if (m && Number(m[2]) === bulan) cocok.push({ kol, hari: Number(m[1]) });
+    });
+    const adaTanggal = row.filter((c) => /^\d{1,2}\s*\/\s*\d{1,2}/.test(String(c || '').trim())).length;
+    if (adaTanggal >= 10 && cocok.length > 0) {
+      hdr = r;
+      kolomTanggal = cocok;
+    }
+  }
+  if (hdr < 0) {
+    return { daftar: [], peringatan: [], error: `Baris tanggal bulan ${BULAN_ID[bulanIdx]} tidak ditemukan di sheet Shift BIPO.` };
+  }
+
+  const daftar = [];
+  const kodeAsing = new Set();
+  for (let r = hdr + 1; r < rows.length; r++) {
+    const row = rows[r] || [];
+    const nama = String(row[1] || '').trim();
+    if (!nama) break; // sama seperti personilPadaShift: berhenti di baris tanpa nama
+    const hadir = new Set();
+    const cuti = new Set();
+    const sakit = new Set();
+    for (const { kol, hari } of kolomTanggal) {
+      const mentah = String(row[kol] || '').trim().toUpperCase();
+      if (!mentah) continue;
+      const kode = mentah.replace(/[^A-Z]/g, '');
+      if (/^[PSM]+$/.test(kode)) hadir.add(hari);
+      else if (kode === 'C' || kode === 'CUTI') cuti.add(hari);
+      else if (kode === 'SK' || kode === 'SAKIT') sakit.add(hari);
+      else if (kode === 'L' || kode === 'LIBUR') { /* libur: tidak dihitung */ }
+      else kodeAsing.add(mentah);
+    }
+    daftar.push({ nama, upt: 'Halim', hadir: hadir.size, cuti: cuti.size, sakit: sakit.size });
+  }
+  const peringatan = kodeAsing.size
+    ? [`Kode Shift BIPO tidak dikenal (tidak dihitung hadir/cuti/sakit): ${[...kodeAsing].join(', ')}. ` +
+       'Kode sakit yang dikenali: SK atau Sakit.']
+    : [];
+  return { daftar, peringatan, error: null };
+}
+
+const BULAN_DARI_NAMA = Object.fromEntries(BULAN_ID.map((b, i) => [b.toLowerCase(), i]));
+
+/** Tanggal dari nama file CP: "3-11-2026", "2026-11-03", "3 November 2026". */
+function tanggalDariNama(nama) {
+  const s = String(nama || '');
+  let m = s.match(/(20\d{2})[-_.](\d{1,2})[-_.](\d{1,2})/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  m = s.match(/(\d{1,2})[-_.](\d{1,2})[-_.](20\d{2})/);
+  if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  m = s.toLowerCase().match(/(\d{1,2})\s+([a-z]+)\s+(20\d{2})/);
+  if (m && BULAN_DARI_NAMA[m[2]] !== undefined) {
+    return new Date(Number(m[3]), BULAN_DARI_NAMA[m[2]], Number(m[1]));
+  }
+  return null;
+}
+
+/**
+ * Parse satu file CP konstruksi dari namanya. Format nama file sebenarnya
+ * belum terkonfirmasi, jadi parsing-nya fleksibel:
+ *   nomor CP : "CP NO. 279-26", "CP-279-26", "CP 279/2026", "CP279"
+ *   tanggal  : pola tanggal di nama file, kalau tidak ada pakai modifiedTime
+ *   detail   : sisa nama file setelah nomor CP & tanggal dibuang
+ */
+export function parseNamaFileCp(file) {
+  const namaFile = String(file?.name || '');
+  const tanpaExt = namaFile.replace(/\.[a-z0-9]{2,5}$/i, '');
+  const mCp = tanpaExt.match(/CP\s*(?:NO\.?|NOMOR)?\s*[:#-]?\s*(\d{1,4})(?:\s*[-/]\s*(\d{2,4}))?/i);
+  const noCp = mCp
+    ? `CP NO. ${mCp[1]}${mCp[2] ? `-${mCp[2].length === 4 ? mCp[2].slice(2) : mCp[2]}` : ''}`
+    : '';
+  const tanggalNama = tanggalDariNama(tanpaExt);
+  let tanggal = tanggalNama;
+  let sumberTanggal = tanggalNama ? 'nama file' : null;
+  if (!tanggal && file?.modifiedTime) {
+    const d = new Date(file.modifiedTime);
+    if (!Number.isNaN(d.getTime())) {
+      tanggal = d;
+      sumberTanggal = 'modifiedTime';
+    }
+  }
+  let detail = tanpaExt
+    .replace(/CP\s*(?:NO\.?|NOMOR)?\s*[:#-]?\s*\d{1,4}(?:\s*[-/]\s*\d{2,4})?/i, ' ')
+    .replace(/(20\d{2})[-_.]\d{1,2}[-_.]\d{1,2}/g, ' ')
+    .replace(/\d{1,2}[-_.]\d{1,2}[-_.](20\d{2})/g, ' ')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!detail) detail = tanpaExt;
+  return { id: file?.id || null, namaFile, noCp, tanggal, sumberTanggal, detail };
+}
+
+/**
+ * Pilih file CP bulan laporan dari isi folder Drive CP. File tanpa tanggal
+ * yang bisa ditentukan tidak dimasukkan, tapi dilaporkan sebagai peringatan.
+ */
+export function pilihCpBulan(files, { bulanIdx, tahun }) {
+  const daftar = [];
+  const peringatan = [];
+  for (const f of files || []) {
+    if (f.mimeType === 'application/vnd.google-apps.folder') continue;
+    const p = parseNamaFileCp(f);
+    if (!p.tanggal) {
+      peringatan.push(`File CP "${p.namaFile}" tanggalnya tidak bisa ditentukan, tidak dimasukkan.`);
+      continue;
+    }
+    if (p.tanggal.getMonth() !== bulanIdx || p.tanggal.getFullYear() !== tahun) continue;
+    if (!p.noCp) peringatan.push(`File CP "${p.namaFile}" nomor CP-nya tidak terbaca dari nama file.`);
+    daftar.push(p);
+  }
+  daftar.sort((a, b) => a.tanggal - b.tanggal || String(a.noCp).localeCompare(String(b.noCp)));
+  return { daftar, peringatan };
+}
+
+export function kalimatCp(bulanIdx, tahun, jumlah) {
+  return `Sebanyak ${jumlah} rencana konstruksi dan pemeliharaan di window time diajukan bulan ini, dan semuanya selesai.`;
+}
+
+/**
+ * Baris tabel gangguan laporan: gangguan lama (sebelum bulan laporan) yang
+ * masih Open terakumulasi, ditambah semua gangguan bulan laporan (Open
+ * maupun Close), urut tanggal laporan — pola template November 2026.
+ * Gangguan tanpa tanggal tidak bisa ditempatkan: dihitung & diperingatkan.
+ */
+export function pilihGangguanLaporan(items, { bulanIdx, tahun }) {
+  const bulan = bulanIdx + 1;
+  const daftar = [];
+  let tanpaTanggal = 0;
+  for (const it of items || []) {
+    if (!it.tanggal) { tanpaTanggal += 1; continue; }
+    const kunci = it.tanggal.year * 100 + it.tanggal.month;
+    const kunciLaporan = tahun * 100 + bulan;
+    const masuk = kunci === kunciLaporan || (kunci < kunciLaporan && it.status === STATUS.OPEN);
+    if (!masuk) continue;
+    const rincian = [it.fenomena, it.analisis, it.alat]
+      .map((s) => String(s || '').trim())
+      .find((s) => s && !String(it.lokasi || '').toLowerCase().includes(s.toLowerCase()));
+    daftar.push({
+      tanggal: it.tanggal,
+      tanggalTl: it.status === STATUS.CLOSED ? parseTanggal(it.pulihRaw) : null,
+      detail: rincian ? `${it.lokasi} ${rincian}`.replace(/\s+/g, ' ').trim() : String(it.lokasi || '').trim(),
+      status: STATUS_LABEL[it.status] || '-',
+      tab: it.tab,
+      baris: it.baris,
+    });
+  }
+  daftar.sort((a, b) =>
+    (a.tanggal.year - b.tanggal.year) ||
+    (a.tanggal.month - b.tanggal.month) ||
+    (a.tanggal.day - b.tanggal.day) ||
+    String(a.tab).localeCompare(String(b.tab)) ||
+    (a.baris - b.baris));
+  const peringatan = tanpaTanggal
+    ? [`${tanpaTanggal} gangguan di Log Book tidak punya tanggal, tidak dimasukkan ke laporan.`]
+    : [];
+  return { daftar, peringatan };
+}
