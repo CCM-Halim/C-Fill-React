@@ -53,6 +53,7 @@ const FOREMAN_NAV_ITEM = { to: '/verifikasi', end: false, icon: IconCheckShield,
 // Hanya muncul untuk admin, di dalam grup Perawatan.
 const ECS3_NAV_ITEM = { to: '/ecs3', icon: IconClipboard, label: 'ECS-3' };
 const QUALITY_NAV_ITEM = { to: '/quality-reports', icon: IconClipboard, label: 'Quality Reports' };
+const LAPORAN_NAV_ITEM = { to: '/laporan-bulanan', icon: IconClipboard, label: 'Laporan Bulanan' };
 
 const cocok = (path, to) => path === to || path.startsWith(to + '/');
 const grupAktif = (grup, path) => grup.children.some((c) => cocok(path, c.to));
@@ -68,7 +69,7 @@ export default function Sidebar() {
   const isAdmin = isAdminEmail(user?.email);
   const menu = useMemo(() => {
     const dasar = isAdmin
-      ? MENU.map((m) => (m.key === 'perawatan' ? { ...m, children: [...m.children, ECS3_NAV_ITEM, QUALITY_NAV_ITEM] } : m))
+      ? MENU.map((m) => (m.key === 'perawatan' ? { ...m, children: [...m.children, ECS3_NAV_ITEM, QUALITY_NAV_ITEM, LAPORAN_NAV_ITEM] } : m))
       : MENU;
     return isForeman ? [...dasar, FOREMAN_NAV_ITEM] : dasar;
   }, [isAdmin, isForeman]);
