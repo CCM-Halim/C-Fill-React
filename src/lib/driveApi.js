@@ -857,3 +857,37 @@ export async function moveFile(fileId, dariFolderId, keFolderId) {
     body: '{}'
   });
 }
+
+/**
+ * Unduh isi mentah 1 file Drive sebagai ArrayBuffer (mis. PDF CP konstruksi
+ * untuk dibaca pdfjs). Retry sama seperti driveFetch: 401 segarkan token
+ * sekali, 429/5xx tunggu bertingkat — kuota Drive/Sheets gampang habis kalau
+ * banyak file diunduh berurutan cepat.
+ */
+export async function downloadFileArrayBuffer(fileId) {
+  const MAX_ATTEMPTS = 6;
+  let paksaSegar = false;
+  let sudahSegarkan = false;
+  let lastError;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const headers = await authHeaders(paksaSegar);
+    paksaSegar = false;
+    const res = await fetchUlang(
+      `${DRIVE_BASE}/files/${fileId}?alt=media&${DRIVE_SUPPORT_PARAMS}`, { headers });
+    if (res.ok) return res.arrayBuffer();
+    const body = await res.text();
+    lastError = new Error('Drive API error ' + res.status + ': ' + body);
+    if (res.status === 401) {
+      if (!sudahSegarkan) { sudahSegarkan = true; paksaSegar = true; attempt--; continue; }
+      throw new Error('Sesi login Google tidak valid. Tekan Keluar lalu login ulang.');
+    }
+    if (res.status === 403 && /ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficient authentication scopes/i.test(body)) {
+      throw new Error('Izin Google Drive belum diberikan. Tekan Keluar, login ulang, lalu CENTANG SEMUA izin (Drive & Spreadsheet) di layar Google.');
+    }
+    const isRetryable = res.status >= 500 || res.status === 429 || res.status === 403;
+    if (!isRetryable || attempt === MAX_ATTEMPTS) throw lastError;
+    const delay = Math.min(2000 * Math.pow(2, attempt - 1), 32000) + Math.random() * 500;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+  throw lastError;
+}

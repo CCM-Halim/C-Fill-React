@@ -227,7 +227,7 @@ export function parseNamaFileCp(file) {
     .replace(/\s+/g, ' ')
     .trim();
   if (!detail) detail = tanpaExt;
-  return { id: file?.id || null, namaFile, noCp, tanggal, sumberTanggal, detail };
+  return { id: file?.id || null, namaFile, mimeType: file?.mimeType || '', noCp, tanggal, sumberTanggal, detail };
 }
 
 /**
@@ -293,5 +293,117 @@ export function pilihGangguanLaporan(items, { bulanIdx, tahun }) {
   const peringatan = tanpaTanggal
     ? [`${tanpaTanggal} gangguan di Log Book tidak punya tanggal, tidak dimasukkan ke laporan.`]
     : [];
+  return { daftar, peringatan };
+}
+
+/**
+ * Detail CP dari ISI PDF Construction Plan (bukan nama file).
+ *
+ * Tabel CP dwibahasa: tiap nomor urut punya sub-baris Mandarin lalu
+ * sub-baris Indonesia. Baris yang dipakai adalah baris Indonesia tempat
+ * nama penanggung jawab (bawaan "Dandy Puji") muncul di kolom
+ * "Unit Kerja dan Penanggung Jawab". Template detail dari pengguna:
+ *   "X orang dikerahkan untuk melaksanakan pekerjaan ke-3 kereta cepat
+ *    Jakarta-Bandung (Rencana Konstruksi No.Y): Z di Q"
+ *   X = Jumlah Personel, Y = nomor urut (kolom No) baris itu,
+ *   Z = pekerjaannya (kalau ada tag 1M/3M/6M/1Y: "Perawatan 1M, 3M, 6M"),
+ *   Q = Lokasi Konstruksi (+ rentang km dari Item Konstruksi bila ada).
+ *
+ * Input: item teks pdfjs [{str, x, y, page, lebar}] — x/y dalam poin PDF,
+ * y dari ATAS halaman, lebar = lebar halaman. Kolom dikenali dari posisi x
+ * relatif terhadap lebar halaman (tabel A3 lanskap, tata letak tetap).
+ * Return { daftar: [{noUrut, tanggal, jumlahPersonel, lokasi, item, detail}],
+ *          peringatan: [] } — daftar kosong bila nama tidak ditemukan.
+ */
+const KOLOM_CP = [
+  ['no', 0, 0.035], ['tanggal', 0.035, 0.07], ['lokasi', 0.07, 0.13],
+  ['jenis', 0.13, 0.17], ['lintas', 0.17, 0.21], ['waktu', 0.21, 0.25],
+  ['item', 0.25, 0.51], ['unit', 0.70, 0.78], ['pendukung', 0.78, 0.85],
+  ['personel', 0.85, 0.94], ['keterangan', 0.94, 1.01],
+];
+const ADA_CJK = /[㐀-鿿]/;
+
+function kolomCp(it) {
+  const rel = it.lebar > 0 ? it.x / it.lebar : 0;
+  const k = KOLOM_CP.find(([, a, b]) => rel >= a && rel < b);
+  return k ? k[0] : '';
+}
+
+function gabungKolom(items, kolom) {
+  return items
+    .filter((it) => kolomCp(it) === kolom && !ADA_CJK.test(it.str))
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((it) => it.str.trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .replace(/(\d)\s*\/\s*(\d)/g, '$1/$2')
+    .trim();
+}
+
+/** Z dari Item Konstruksi: tag periode -> "Perawatan 1M, 3M, 6M". */
+function pekerjaanDariItem(item) {
+  const tags = [...new Set((item.match(/\b(1M|3M|6M|1Y)\b/g) || []))]
+    .sort((a, b) => PERIODS.indexOf(a) - PERIODS.indexOf(b));
+  if (tags.length) return `Perawatan ${tags.join(', ')}`;
+  let z = item;
+  const m = item.match(/melaksanakan pekerjaan\s+(.+)/i);
+  if (m) z = m[1];
+  z = z.split(/\s+di area\s+/i)[0].replace(/[.\s]+$/, '').trim();
+  return z || item.replace(/[.\s]+$/, '').trim();
+}
+
+export function parseBarisCpDariItemPdf(items, { namaPenanggung = 'Dandy Puji' } = {}) {
+  const bersih = (items || [])
+    .map((it) => ({ ...it, str: String(it.str || '') }))
+    .filter((it) => it.str.trim());
+  const nama = namaPenanggung.toLowerCase();
+  // Kandidat: nama di kolom Unit. Sub-baris Indonesia dikenali dari
+  // "Personel:" (Indonesia) di dekatnya; sub-baris Mandarin memakai 人员数量.
+  const kandidat = bersih.filter(
+    (it) => kolomCp(it) === 'unit' && it.str.toLowerCase().includes(nama));
+  const daftar = [];
+  const peringatan = [];
+  const noTerpakai = new Set();
+  // Jangkar baris: angka di kolom No. Sub-baris Indonesia mulai sedikit di
+  // atas angka No dan berakhir sebelum sub-baris Mandarin nomor berikutnya;
+  // nama di sub-baris Mandarin berada DI ATAS angka No-nya, jadi dilewati.
+  const jangkar = bersih.filter(
+    (it) => kolomCp(it) === 'no' && /^\d{1,3}$/.test(it.str.trim()));
+  for (const k of kandidat) {
+    const j = jangkar
+      .filter((a) => a.page === k.page && k.y >= a.y - 5 && k.y <= a.y + 75)
+      .sort((a, b) => Math.abs(k.y - a.y) - Math.abs(k.y - b.y))[0];
+    if (!j) continue;
+    const jendela = bersih.filter(
+      (it) => it.page === k.page && it.y >= j.y - 25 && it.y <= j.y + 75);
+    const personelTeks = gabungKolom(jendela, 'personel');
+    const mPersonel = personelTeks.match(/Personel:\s*(\d+)/i);
+    if (!mPersonel) continue; // sub-baris Mandarin / bukan baris Indonesia
+    const noTeks = gabungKolom(jendela, 'no');
+    const mNo = noTeks.match(/\d+/);
+    const noUrut = mNo ? Number(mNo[0]) : null;
+    if (noUrut !== null && noTerpakai.has(`${k.page}:${noUrut}`)) continue;
+    if (noUrut !== null) noTerpakai.add(`${k.page}:${noUrut}`);
+    const tanggalTeks = gabungKolom(jendela, 'tanggal');
+    const mTgl = tanggalTeks.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    const tanggal = mTgl
+      ? new Date(Number(mTgl[3]), Number(mTgl[2]) - 1, Number(mTgl[1])) : null;
+    const lokasi = gabungKolom(jendela, 'lokasi');
+    const item = gabungKolom(jendela, 'item');
+    const jumlahPersonel = Number(mPersonel[1]);
+    const z = pekerjaanDariItem(item);
+    const rentangKm = [...new Set(item.match(/km\s*\d+\+\d+(?:\s*s\.d\.\s*(?:km\s*)?\d+\+\d+)?/gi) || [])]
+      .map((s) => s.replace(/\s+/g, ' ').trim());
+    const q = lokasi + (rentangKm.length ? ` (${rentangKm.join(', ')})` : '');
+    const detail =
+      `${jumlahPersonel} orang dikerahkan untuk melaksanakan pekerjaan ke-3 ` +
+      `kereta cepat Jakarta-Bandung (Rencana Konstruksi No.${noUrut ?? '?'}): ` +
+      `${z} di ${q}`;
+    daftar.push({ noUrut, tanggal, jumlahPersonel, lokasi, item, detail });
+  }
+  if (kandidat.length && !daftar.length) {
+    peringatan.push(`Nama "${namaPenanggung}" ditemukan di PDF CP, tapi baris Indonesianya tidak terbaca lengkap.`);
+  }
   return { daftar, peringatan };
 }

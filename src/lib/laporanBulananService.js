@@ -6,13 +6,14 @@
  *   CP konstruksi       : folder Drive CP (file di folder itu + 1 tingkat subfolder)
  *   hasil               : .docx disimpan ke folder Drive laporan + bisa diunduh
  */
-import { listFilesInFolder, findFileByExactName, uploadFileToFolder, replaceFileContent } from './driveApi';
+import { listFilesInFolder, findFileByExactName, uploadFileToFolder, replaceFileContent, downloadFileArrayBuffer } from './driveApi';
+import { ekstrakItemTeksPdf } from './pdfTeks';
 import { cariSpreadsheetJadwalBulan, getAllLogGangguan } from './cfillService';
 import { resolveTabName, readRawRange } from './sheetsApi';
 import { parseJadwalItems } from './jadwalProgress';
 import {
   ringkasProgress, pekerjaanLuarRencana, hitungKehadiran,
-  pilihCpBulan, pilihGangguanLaporan,
+  pilihCpBulan, pilihGangguanLaporan, parseBarisCpDariItemPdf,
 } from './laporanBulanan';
 
 export const CP_FOLDER_ID =
@@ -93,6 +94,32 @@ export async function muatDataLaporan(bulanIdx, tahun, onStatus = () => {}) {
     const pilihan = pilihCpBulan(await daftarFileCp(), { bulanIdx, tahun });
     cp = pilihan.daftar;
     peringatan.push(...pilihan.peringatan);
+    // Detail CP dari ISI PDF (baris Dandy Puji), diunduh BERURUTAN satu per
+    // satu supaya tidak menabrak kuota API. Gagal/tidak ketemu: detail dari
+    // nama file tetap dipakai + peringatan, laporan tidak ikut gagal.
+    for (const c of cp) {
+      const pdf = c.mimeType === 'application/pdf' || /\.pdf$/i.test(c.namaFile);
+      if (!pdf || !c.id) continue;
+      onStatus(`Membaca isi PDF CP ${c.noCp || c.namaFile}...`);
+      try {
+        const items = await ekstrakItemTeksPdf(await downloadFileArrayBuffer(c.id));
+        const hasil = parseBarisCpDariItemPdf(items);
+        peringatan.push(...hasil.peringatan.map((w) => `${c.namaFile}: ${w}`));
+        if (hasil.daftar.length) {
+          c.detail = hasil.daftar.map((d) => d.detail).join('; ');
+          c.detailDariPdf = true;
+          if (hasil.daftar[0].tanggal) c.tanggal = hasil.daftar[0].tanggal;
+          if (hasil.daftar.length > 1) {
+            peringatan.push(`PDF CP "${c.namaFile}" memuat ${hasil.daftar.length} baris Dandy Puji, semuanya dimasukkan ke detail.`);
+          }
+        } else {
+          peringatan.push(`Baris Dandy Puji tidak ditemukan di PDF CP "${c.namaFile}", detail diambil dari nama file.`);
+        }
+      } catch (e) {
+        peringatan.push(`PDF CP "${c.namaFile}" tidak bisa dibaca (${e.message || e}), detail diambil dari nama file.`);
+      }
+    }
+    cp.sort((a, b) => a.tanggal - b.tanggal || String(a.noCp).localeCompare(String(b.noCp)));
   } catch (e) {
     peringatan.push(`Folder CP konstruksi tidak bisa dibaca: ${e.message || e}`);
   }
