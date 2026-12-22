@@ -30,9 +30,9 @@ export default defineConfig({
         // buka app-nya walau sinyal lemah. Data (Sheets/Drive) TETAP butuh internet
         // - ini cuma percepat load tampilan, bukan bikin app kerja offline penuh.
         globPatterns: ['**/*.{js,css,html,png,svg,ico}'],
-        // exceljs (±940 KB) hanya dipakai halaman ECS-3 milik admin: tidak perlu
+        // exceljs (±940 KB) & pdfjs (worker ±1,3 MB, hanya Laporan Bulanan admin): tidak perlu
         // diunduh di HP teknisi lewat precache, cukup dimuat saat halaman itu dibuka.
-        globIgnores: ['**/exceljs*.js'],
+        globIgnores: ['**/exceljs*.js', '**/pdf-*.js', '**/pdf.worker*.mjs', '**/pdf.worker*.js'],
         navigateFallbackDenylist: [/^\/api/]
       }
     })
