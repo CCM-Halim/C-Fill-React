@@ -20,6 +20,7 @@ import VerifikasiSite from './pages/VerifikasiSite';
 import PanduanProgressPage from './pages/PanduanProgressPage';
 import Ecs3Page from './pages/Ecs3Page';
 import QualityReportsPage from './pages/QualityReportsPage';
+import LaporanBulananPage from './pages/LaporanBulananPage';
 import { isAdminEmail } from './config/access';
 
 function AppShell() {
@@ -58,6 +59,9 @@ function AppShell() {
           {isAdminEmail(user.email)
             ? <Route path="/quality-reports" element={<QualityReportsPage />} />
             : <Route path="/quality-reports" element={<Navigate to="/" replace />} />}
+          {isAdminEmail(user.email)
+            ? <Route path="/laporan-bulanan" element={<LaporanBulananPage />} />
+            : <Route path="/laporan-bulanan" element={<Navigate to="/" replace />} />}
           {isForeman ? (
             <>
               <Route path="/verifikasi" element={<VerifikasiIndex />} />
