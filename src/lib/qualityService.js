@@ -13,35 +13,49 @@ import { cariSpreadsheetJadwalBulan } from './cfillService';
 import { resolveTabName, readRawRange } from './sheetsApi';
 import { ambilTemplateEcs3 as unduhBerkasDrive } from './ecs3Service';
 import { pilihFolderTahunEcs3 } from './ecs3';
-import { bacaKunjungan, namaFileQuality, KUARTAL } from './qualityReports';
+import { bacaKunjungan, namaFileQuality, pilihSumberQuality, KUARTAL } from './qualityReports';
 
 export const QUALITY_FOLDER_ID = import.meta.env.VITE_QUALITY_FOLDER_ID || '1D9cQbyMiM7tJgqb0LesmabIKgwWp56zM';
 
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MIME_FOLDER = 'application/vnd.google-apps.folder';
 const TAB_JADWAL = ['Jadwal Kunjungan MR', 'Jadwal Kunjungan MR New', 'jadwal kunjungan MR New'];
-const POLA_SUMBER = /Quality_Analysis_Summary-(\d{4})\.xlsx$/i;
 
 /**
- * Cari workbook sumber: file bertahun TERBARU yang masih lebih lama dari tahun laporan.
- * Return { id, nama, tahun } atau null.
+ * Cari workbook sumber di folder Quality Reports dan SEMUA subfoldernya
+ * (sampai 3 tingkat, bukan hanya folder bernama tahun — workbook bisa ada di
+ * folder "ECD-1", "Arsip", dsb). Nama file dikenali longgar dan tahun sumber
+ * dipilih oleh pilihSumberQuality: tahun sebelum tahun laporan yang terbaru,
+ * atau cadangan tahun yang sama/terdekat dengan peringatan.
+ * Return { id, nama, tahun, peringatan } atau null.
  */
 export async function cariSumberQuality(tahunBaru) {
-  const kandidat = [];
-  const periksa = (entries) => {
-    for (const f of entries) {
-      const m = POLA_SUMBER.exec(String(f.name || ''));
-      if (m && Number(m[1]) < tahunBaru) kandidat.push({ id: f.id, nama: f.name, tahun: Number(m[1]) });
+  const entries = [];
+  const antre = [{ id: QUALITY_FOLDER_ID, dalam: 0, tahunFolder: null }];
+  const sudah = new Set();
+  while (antre.length && sudah.size <= 60) {
+    const { id, dalam, tahunFolder } = antre.shift();
+    if (sudah.has(id)) continue;
+    sudah.add(id);
+    let isi;
+    try {
+      isi = await listFilesInFolder(id);
+    } catch (e) {
+      if (dalam === 0) throw e; // folder induk tak terbaca: itu error sungguhan
+      continue; // subfolder tak terbaca: lewati
     }
-  };
-  const isi = await listFilesInFolder(QUALITY_FOLDER_ID);
-  periksa(isi);
-  const folderTahun = isi.filter((f) => f.mimeType === MIME_FOLDER && /(^|[^0-9])\d{4}([^0-9]|$)/.test(String(f.name || '')));
-  for (const f of folderTahun) {
-    try { periksa(await listFilesInFolder(f.id)); } catch { /* folder tak terbaca: lewati */ }
+    for (const f of isi) {
+      if (f.mimeType === MIME_FOLDER) {
+        if (dalam < 3) {
+          const m = /(?<![0-9])(20\d\d)(?![0-9])/.exec(String(f.name || ''));
+          antre.push({ id: f.id, dalam: dalam + 1, tahunFolder: m ? Number(m[1]) : tahunFolder });
+        }
+      } else {
+        entries.push({ ...f, tahunFolder });
+      }
+    }
   }
-  kandidat.sort((a, b) => b.tahun - a.tahun);
-  return kandidat[0] || null;
+  return pilihSumberQuality(entries, tahunBaru);
 }
 
 export const unduhSumberQuality = (fileId) => unduhBerkasDrive(fileId);

@@ -223,6 +223,99 @@ export const namaSheetEcd = (tahun) => `ECD 1 (${tahun})`;
 export const namaFileQuality = (tahun) =>
   `HLM_ECD-1_Annual_Communication_Equipment_Quality_Analysis_Summary-${tahun}.xlsx`;
 
+/**
+ * Kenali workbook Quality Reports dari nama file Drive. Nama di Drive nyata
+ * sering tidak persis pola hasil aplikasi: spasi menggantikan garis bawah,
+ * tahun dipisah spasi/garis bawah/kurung, ada akhiran " (1)" atau " - Copy",
+ * ekstensi hilang karena terkonversi jadi Google Sheets, atau tahunnya hanya
+ * ada di nama folder tahunnya. Semua bentuk itu diterima; yang wajib ada
+ * adalah kata "quality" plus penanda summary/analysis/report/ECD, dan tahun
+ * 20xx (dari nama file, atau dari folder tahun bila nama file tak bertahun).
+ * Return { tahun, skor } (skor = kemiripan dengan nama baku, untuk memilih
+ * di antara kandidat setahun) atau null bila bukan workbook Quality Reports.
+ */
+export function kenaliWorkbookQuality(entry) {
+  if (!entry || entry.trashed) return null;
+  if (entry.mimeType === 'application/vnd.google-apps.folder') return null;
+  const nama = String(entry.name || '').trim();
+  if (!nama) return null;
+  // Hanya format yang bisa dibaca exceljs: .xlsx/.xlsm, atau tanpa ekstensi
+  // (Google Sheets hasil konversi; diunduh lewat export xlsx).
+  if (/\.[a-z0-9]{2,5}$/i.test(nama) && !/\.xlsx?m?$/i.test(nama)) return null;
+  if (/\.xls$/i.test(nama)) return null; // format lama, exceljs tidak bisa membaca
+
+  const inti = nama.replace(/\.xlsx?m?$/i, '').toLowerCase();
+  const kata = inti.split(/[^a-z0-9]+/).filter(Boolean);
+  const ada = (w) => kata.includes(w);
+
+  let skor = 0;
+  if (ada('quality') && ada('analysis') && ada('summary')) skor = 100;
+  else if (ada('quality') && ada('summary')) skor = 90;
+  else if (ada('quality') && ada('analysis')) skor = 80;
+  else if (ada('quality') && (ada('ecd') || ada('ecd1'))) skor = 70;
+  else if (ada('quality') && (ada('report') || ada('reports'))) skor = 60;
+  else if (/^20\d\d$/.test(inti.trim())) skor = 10; // "2025.xlsx" di folder Quality Reports
+  else return null;
+  if (/\(\d{1,2}\)\s*$/.test(inti) || /\bcopy\b/.test(inti)) skor -= 5; // salinan kalah dari aslinya
+
+  // Tahun: utamakan tahun sesudah kata "summary" (pola baku), selain itu
+  // tahun terakhir di nama, terakhir tahun folder tempat file berada.
+  const tahunDiNama = [...inti.matchAll(/(?<![0-9])(20\d\d)(?![0-9])/g)].map((m) => ({ tahun: Number(m[1]), pos: m.index }));
+  let tahun = null;
+  if (tahunDiNama.length) {
+    const posSummary = inti.lastIndexOf('summary');
+    const sesudah = tahunDiNama.filter((t) => t.pos > posSummary);
+    tahun = (sesudah[0] || tahunDiNama[tahunDiNama.length - 1]).tahun;
+  } else if (entry.tahunFolder) {
+    tahun = Number(entry.tahunFolder);
+    skor -= 10;
+  }
+  if (!tahun) return null;
+  return { tahun, skor };
+}
+
+/**
+ * Pilih workbook sumber dari daftar entry Drive (folder induk + subfolder,
+ * entry boleh membawa tahunFolder). Urutan pilihan:
+ *   1. tahun sebelum tahun laporan, yang terbaru (kasus normal);
+ *   2. tahun yang sama dengan tahun laporan (mis. mengisi ulang tahun
+ *      berjalan) — dipakai dengan peringatan;
+ *   3. hanya ada tahun sesudahnya — yang paling dekat, dengan peringatan.
+ * Jadi selama ada workbook Quality Reports bertahun berapa pun, proses tidak
+ * berhenti total; peringatan menjelaskan tahun sumber yang dipakai.
+ * Return { id, nama, tahun, peringatan } atau null.
+ */
+export function pilihSumberQuality(entries, tahunBaru) {
+  const kandidat = [];
+  const lihat = new Set();
+  for (const e of entries || []) {
+    if (!e || !e.id || lihat.has(e.id)) continue;
+    lihat.add(e.id);
+    const k = kenaliWorkbookQuality(e);
+    if (k) kandidat.push({ id: e.id, nama: e.name, tahun: k.tahun, skor: k.skor, diubah: e.modifiedTime || '' });
+  }
+  if (!kandidat.length) return null;
+
+  const tingkat = (k) => (k.tahun < tahunBaru ? 0 : k.tahun === tahunBaru ? 1 : 2);
+  kandidat.sort((a, b) => {
+    if (tingkat(a) !== tingkat(b)) return tingkat(a) - tingkat(b);
+    // Tahun lampau: terbaru dulu. Tahun mendatang: terdekat dulu.
+    if (a.tahun !== b.tahun) return tingkat(a) === 2 ? a.tahun - b.tahun : b.tahun - a.tahun;
+    if (a.skor !== b.skor) return b.skor - a.skor;
+    return String(b.diubah).localeCompare(String(a.diubah));
+  });
+  const p = kandidat[0];
+  let peringatan = null;
+  if (p.tahun === tahunBaru) {
+    peringatan = `Workbook tahun sebelum ${tahunBaru} tidak ditemukan, jadi yang dipakai workbook tahun ${p.tahun} ("${p.nama}"). ` +
+      'Periksa baris yang terisi: tanggal lama di kuartal Juli-September tahun ini akan diperbarui dari jadwal.';
+  } else if (p.tahun > tahunBaru) {
+    peringatan = `Workbook tahun sebelum ${tahunBaru} tidak ditemukan, jadi yang dipakai workbook tahun ${p.tahun} ("${p.nama}") yang lebih baru dari tahun laporan. ` +
+      'Periksa isinya baik-baik sebelum menyimpan hasil.';
+  }
+  return { id: p.id, nama: p.nama, tahun: p.tahun, peringatan };
+}
+
 /** Tahun sumber = tahun yang paling sering muncul pada tanggal kuartal Juli-September. */
 export function tahunSumber(barisSemua) {
   const hitung = new Map();
