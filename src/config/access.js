@@ -13,13 +13,14 @@
 // Catatan: ini penjagaan di sisi aplikasi (UI). Akses data sebenarnya tetap
 // dijaga Google OAuth — aplikasi membaca/menulis Drive & Sheets pakai token
 // akun yang login. Daftar ini menentukan siapa yang boleh memakai aplikasinya.
-import { FOREMAN_EMAILS } from './foremen';
+import { FOREMAN_EMAILS } from './foremen.js';
 
 // Email non-foreman yang tetap diizinkan masuk (akun operasional/admin).
 // Tambahkan email teknisi di sini bila perlu.
 export const EXTRA_ALLOWED_EMAILS = [
   'ccmhalimonsite@gmail.com',
 'dedysusanto223@gmail.com',
+  'fuadaziztri@gmail.com',
 ];
 
 // Gabungan final daftar yang diizinkan (dinormalisasi ke huruf kecil).
@@ -44,4 +45,17 @@ export const ADMIN_EMAILS = ['dandy.pujist@gmail.com'];
 export function isAdminEmail(email) {
   if (!email) return false;
   return ADMIN_EMAILS.includes(String(email).toLowerCase());
+}
+
+// Akses fitur Reports (ECS-3, Quality Reports, Laporan Bulanan, Form
+// Kendaraan): semua admin + email tambahan di bawah. Ini BUKAN admin penuh -
+// tombol Kelola Dashboard/Kelola Kartu tetap hanya untuk ADMIN_EMAILS.
+export const REPORTS_EMAILS = [
+  ...ADMIN_EMAILS,
+  'fuadaziztri@gmail.com',
+].map((e) => String(e).toLowerCase());
+
+export function isReportsEmail(email) {
+  if (!email) return false;
+  return REPORTS_EMAILS.includes(String(email).toLowerCase());
 }
