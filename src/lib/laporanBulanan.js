@@ -184,8 +184,17 @@ export function hitungKehadiran(rows, { bulanIdx, tahun }) {
 
 const BULAN_DARI_NAMA = Object.fromEntries(BULAN_ID.map((b, i) => [b.toLowerCase(), i]));
 
-/** Tanggal dari nama file CP: "3-11-2026", "2026-11-03", "3 November 2026". */
-function tanggalDariNama(nama) {
+/**
+ * Tanggal dari nama file CP: "3-11-2026", "2026-11-03", "3 November 2026",
+ * plus format nama file CP yang sebenarnya dipakai (contoh 22 Des 2026):
+ * "12_20_KCIC...CP_NO.354-26" (bulan_tanggal di awal) dan
+ * "12\u670815\u65e5KCIC...(CP NO.349-26)" (bulan/tanggal Mandarin).
+ * Dua format terakhir tidak memuat tahun: tahunnya dari akhiran nomor CP
+ * ("-26") atau, kalau tidak ada, tahun modifiedTime Drive. Tanpa ini tanggal
+ * jatuh ke modifiedTime, jadi file CP bisa hilang dari laporan bulannya
+ * hanya karena diupload/diubah di bulan lain.
+ */
+function tanggalDariNama(nama, tahunCadangan = null) {
   const s = String(nama || '');
   let m = s.match(/(20\d{2})[-_.](\d{1,2})[-_.](\d{1,2})/);
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
@@ -195,7 +204,25 @@ function tanggalDariNama(nama) {
   if (m && BULAN_DARI_NAMA[m[2]] !== undefined) {
     return new Date(Number(m[3]), BULAN_DARI_NAMA[m[2]], Number(m[1]));
   }
-  return null;
+  if (!tahunCadangan) return null;
+  let bulan = null;
+  let hari = null;
+  m = s.match(/(\d{1,2})\u6708(\d{1,2})\u65e5/);
+  if (m) { bulan = Number(m[1]); hari = Number(m[2]); }
+  if (!m) {
+    m = s.match(/^\s*(\d{1,2})[_-](\d{1,2})(?=[_\-\s]|$)/);
+    if (m) {
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      // "12_20": yang >12 pasti tanggal. Keduanya <=12: ikut pola contoh
+      // aslinya, bulan dulu (format Mandarin/KCIC).
+      if (a > 12 && b <= 12) { hari = a; bulan = b; } else { bulan = a; hari = b; }
+    }
+  }
+  if (!bulan || bulan < 1 || bulan > 12 || !hari || hari < 1 || hari > 31) return null;
+  const d = new Date(tahunCadangan, bulan - 1, hari);
+  // Tolak tanggal mustahil yang "menggelinding" ke bulan berikutnya (31 Feb).
+  return d.getMonth() === bulan - 1 && d.getDate() === hari ? d : null;
 }
 
 /**
@@ -208,11 +235,20 @@ function tanggalDariNama(nama) {
 export function parseNamaFileCp(file) {
   const namaFile = String(file?.name || '');
   const tanpaExt = namaFile.replace(/\.[a-z0-9]{2,5}$/i, '');
-  const mCp = tanpaExt.match(/CP\s*(?:NO\.?|NOMOR)?\s*[:#-]?\s*(\d{1,4})(?:\s*[-/]\s*(\d{2,4}))?/i);
+  // Pemisah boleh spasi, garis bawah, atau titik: "CP NO. 349-26" maupun
+  // "CP_NO.354-26" (format contoh asli) sama-sama terbaca.
+  const polaCp = /CP[\s_-]*(?:NO\.?|NOMOR)?[\s._-]*[:#-]?[\s._-]*(\d{1,4})(?:\s*[-/]\s*(\d{2,4}))?/i;
+  const mCp = tanpaExt.match(polaCp);
   const noCp = mCp
     ? `CP NO. ${mCp[1]}${mCp[2] ? `-${mCp[2].length === 4 ? mCp[2].slice(2) : mCp[2]}` : ''}`
     : '';
-  const tanggalNama = tanggalDariNama(tanpaExt);
+  const tahunDariCp = mCp?.[2]
+    ? (mCp[2].length === 4 ? Number(mCp[2]) : 2000 + Number(mCp[2]))
+    : null;
+  const tahunDariModified = file?.modifiedTime
+    ? new Date(file.modifiedTime).getFullYear()
+    : null;
+  const tanggalNama = tanggalDariNama(tanpaExt, tahunDariCp || tahunDariModified);
   let tanggal = tanggalNama;
   let sumberTanggal = tanggalNama ? 'nama file' : null;
   if (!tanggal && file?.modifiedTime) {
@@ -223,7 +259,9 @@ export function parseNamaFileCp(file) {
     }
   }
   let detail = tanpaExt
-    .replace(/CP\s*(?:NO\.?|NOMOR)?\s*[:#-]?\s*\d{1,4}(?:\s*[-/]\s*\d{2,4})?/i, ' ')
+    .replace(polaCp, ' ')
+    .replace(/\d{1,2}\u6708\d{1,2}\u65e5/g, ' ')
+    .replace(/^\s*\d{1,2}[_-]\d{1,2}(?=[_\-\s]|$)/, ' ')
     .replace(/(20\d{2})[-_.]\d{1,2}[-_.]\d{1,2}/g, ' ')
     .replace(/\d{1,2}[-_.]\d{1,2}[-_.](20\d{2})/g, ' ')
     .replace(/[_-]+/g, ' ')
@@ -372,18 +410,43 @@ export function parseBarisCpDariItemPdf(items, { namaPenanggung = 'Dandy Puji' }
   const daftar = [];
   const peringatan = [];
   const noTerpakai = new Set();
-  // Jangkar baris: angka di kolom No. Sub-baris Indonesia mulai sedikit di
-  // atas angka No dan berakhir sebelum sub-baris Mandarin nomor berikutnya;
-  // nama di sub-baris Mandarin berada DI ATAS angka No-nya, jadi dilewati.
-  const jangkar = bersih.filter(
-    (it) => kolomCp(it) === 'no' && /^\d{1,3}$/.test(it.str.trim()));
+  // Jangkar baris: angka di kolom No, terletak di antara sub-baris Mandarin
+  // (di atasnya) dan sub-baris Indonesia (di bawahnya). Nama Indonesia ada
+  // di bawah angka No-nya; nama Mandarin ada di atas angka No-nya sendiri
+  // (dan jauh di bawah angka No baris sebelumnya), jadi jangkar yang dipakai
+  // adalah angka No terdekat DI ATAS nama, maks 110pt — di CP 349/350 nama
+  // Indonesia 70pt di bawah angka No dan "Personel:" 78pt di bawahnya,
+  // sehingga jendela tetap +75pt lama memotongnya (baris tidak terbaca).
+  const jangkar = bersih
+    .filter((it) => kolomCp(it) === 'no' && /^\d{1,3}$/.test(it.str.trim()))
+    .sort((a, b) => a.page - b.page || a.y - b.y);
   for (const k of kandidat) {
+    // Sub-baris Mandarin: kolom Unit di atas nama memuat huruf CJK
+    // ("KCIC 通信部" lalu nama); sub-baris Indonesia "KCIC Biro
+    // Telecommunication" tanpa CJK. Tanpa cek ini nama Mandarin bisa
+    // menempel ke angka No baris sebelumnya (terjadi di CP 354: terbaca
+    // sebagai baris No.8 padahal baris Dandy yang benar No.9).
+    const mandarin = bersih.some((it) => it.page === k.page &&
+      kolomCp(it) === 'unit' && ADA_CJK.test(it.str) &&
+      it.y >= k.y - 55 && it.y <= k.y);
+    if (mandarin) continue;
     const j = jangkar
-      .filter((a) => a.page === k.page && k.y >= a.y - 5 && k.y <= a.y + 75)
-      .sort((a, b) => Math.abs(k.y - a.y) - Math.abs(k.y - b.y))[0];
+      .filter((a) => a.page === k.page && k.y >= a.y - 5 && k.y <= a.y + 110)
+      .sort((a, b) => b.y - a.y)[0];
     if (!j) continue;
+    // Batas bawah sub-baris Indonesia: awal sub-baris Mandarin berikutnya
+    // (item berhuruf CJK pertama >30pt di bawah angka No), atau angka No
+    // berikutnya, mana yang lebih dulu; dibatasi +140pt dari angka No.
+    const jangkarBerikut = jangkar.find((a) => a.page === j.page && a.y > j.y + 5);
+    const mandarinBerikut = bersih
+      .filter((it) => it.page === j.page && it.y > j.y + 30 && ADA_CJK.test(it.str))
+      .sort((a, b) => a.y - b.y)[0];
+    const batasBawah = Math.min(
+      j.y + 140,
+      jangkarBerikut ? jangkarBerikut.y - 5 : Infinity,
+      mandarinBerikut ? mandarinBerikut.y - 2 : Infinity);
     const jendela = bersih.filter(
-      (it) => it.page === k.page && it.y >= j.y - 25 && it.y <= j.y + 75);
+      (it) => it.page === k.page && it.y >= j.y - 25 && it.y <= batasBawah);
     const personelTeks = gabungKolom(jendela, 'personel');
     const mPersonel = personelTeks.match(/Personel:\s*(\d+)/i);
     if (!mPersonel) continue; // sub-baris Mandarin / bukan baris Indonesia
@@ -495,7 +558,27 @@ export function susunDetailCp(baris, { shiftRows = null, jadwalItems = null } = 
   const tanggal = baris?.tanggal || null;
   const tglTeks = tanggal ? formatTanggalSingkat(tanggal) : '(tanggal tidak terbaca)';
 
-  const malam = hitungShiftMalam(shiftRows, tanggal);
+  // Window time CP mulai 00:00 pada tanggal CP, sedangkan shift malamnya
+  // berangkat malam sebelumnya — jadi bila tidak ada baris Jadwal Kunjungan
+  // MR pada tanggal CP, lokasi/tag DAN hitungan shift malam diambil dari
+  // tanggal sebelumnya (keberangkatan), dengan peringatan yang menyebut
+  // tanggal yang dipakai. Bila baris tanggal CP ada, perilaku lama tetap.
+  let jadwal = lokasiJadwalPadaTanggal(jadwalItems, tanggal);
+  let tanggalSumber = tanggal;
+  if (tanggal && jadwal.jumlahBaris === 0) {
+    const kemarin = new Date(tanggal.getFullYear(), tanggal.getMonth(), tanggal.getDate() - 1);
+    const jadwalKemarin = lokasiJadwalPadaTanggal(jadwalItems, kemarin);
+    if (jadwalKemarin.jumlahBaris > 0) {
+      jadwal = jadwalKemarin;
+      tanggalSumber = kemarin;
+      peringatan.push(
+        `CP ${tglTeks}: tidak ada baris Jadwal Kunjungan MR pada tanggal itu, ` +
+        `lokasi dan jumlah personil shift malam diambil dari tanggal keberangkatan ` +
+        `${formatTanggalSingkat(kemarin)}.`);
+    }
+  }
+
+  const malam = hitungShiftMalam(shiftRows, tanggalSumber);
   let jumlahPersonel = malam.jumlah;
   if (jumlahPersonel === null) {
     jumlahPersonel = baris?.jumlahPersonel ?? null;
@@ -503,13 +586,12 @@ export function susunDetailCp(baris, { shiftRows = null, jadwalItems = null } = 
       `Jumlah personil CP ${tglTeks} diambil dari PDF (${jumlahPersonel ?? '?'} orang): ${malam.error}`);
   }
 
-  const jadwal = lokasiJadwalPadaTanggal(jadwalItems, tanggal);
   let lokasi = jadwal.teks;
   if (!lokasi) {
     lokasi = baris?.lokasiPdf || baris?.lokasi || '';
     peringatan.push(
       `Lokasi CP ${tglTeks} diambil dari PDF ("${lokasi}"): ` +
-      'tidak ada baris Jadwal Kunjungan MR pada tanggal itu.');
+      'tidak ada baris Jadwal Kunjungan MR pada tanggal itu maupun tanggal sebelumnya.');
   }
 
   const pekerjaan = jadwal.tags.length
@@ -520,5 +602,5 @@ export function susunDetailCp(baris, { shiftRows = null, jadwalItems = null } = 
     `${jumlahPersonel ?? '?'} orang dikerahkan untuk melaksanakan pekerjaan ke-3 ` +
     `kereta cepat Jakarta-Bandung (Rencana Konstruksi No.${baris?.noUrut ?? '?'}): ` +
     `${pekerjaan} di ${lokasi}`;
-  return { detail, peringatan, jumlahPersonel, lokasi, pekerjaan };
+  return { detail, peringatan, jumlahPersonel, lokasi, pekerjaan, tanggalSumber };
 }
