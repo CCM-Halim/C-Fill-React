@@ -22,7 +22,7 @@ import Ecs3Page from './pages/Ecs3Page';
 import QualityReportsPage from './pages/QualityReportsPage';
 import LaporanBulananPage from './pages/LaporanBulananPage';
 import PermintaanKendaraanPage from './pages/PermintaanKendaraanPage';
-import { isAdminEmail } from './config/access';
+import { isReportsEmail } from './config/access';
 
 function AppShell() {
   const { user, isForeman, checkingSilent } = useAuth();
@@ -54,16 +54,16 @@ function AppShell() {
           <Route path="/entry-exit" element={<EntryExitPage />} />
           <Route path="/jalur" element={<MasukKeluarJalurPage />} />
           <Route path="/panduan" element={<PanduanProgressPage />} />
-          {isAdminEmail(user.email)
+          {isReportsEmail(user.email)
             ? <Route path="/ecs3" element={<Ecs3Page />} />
             : <Route path="/ecs3" element={<Navigate to="/" replace />} />}
-          {isAdminEmail(user.email)
+          {isReportsEmail(user.email)
             ? <Route path="/quality-reports" element={<QualityReportsPage />} />
             : <Route path="/quality-reports" element={<Navigate to="/" replace />} />}
-          {isAdminEmail(user.email)
+          {isReportsEmail(user.email)
             ? <Route path="/laporan-bulanan" element={<LaporanBulananPage />} />
             : <Route path="/laporan-bulanan" element={<Navigate to="/" replace />} />}
-          {isAdminEmail(user.email)
+          {isReportsEmail(user.email)
             ? <Route path="/permintaan-kendaraan" element={<PermintaanKendaraanPage />} />
             : <Route path="/permintaan-kendaraan" element={<Navigate to="/" replace />} />}
           {isForeman ? (
