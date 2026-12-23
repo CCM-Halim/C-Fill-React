@@ -7,6 +7,25 @@ import {
   gabungLokasi, susunDetailCp,
 } from '../src/lib/laporanBulanan.js';
 import { buatDocxLaporan } from '../src/lib/laporanBulananDocx.js';
+import { inflateRawSync } from 'node:zlib';
+
+// Pembaca zip minimal (local file header) untuk memeriksa isi .docx di test.
+function isiZip(buffer) {
+  const berkas = {};
+  let i = 0;
+  while (i + 30 <= buffer.length && buffer.readUInt32LE(i) === 0x04034b50) {
+    const metode = buffer.readUInt16LE(i + 8);
+    const ukuranPadat = buffer.readUInt32LE(i + 18);
+    const panjangNama = buffer.readUInt16LE(i + 26);
+    const panjangExtra = buffer.readUInt16LE(i + 28);
+    const nama = buffer.toString('utf8', i + 30, i + 30 + panjangNama);
+    const awal = i + 30 + panjangNama + panjangExtra;
+    const padat = buffer.subarray(awal, awal + ukuranPadat);
+    berkas[nama] = metode === 8 ? inflateRawSync(padat) : Buffer.from(padat);
+    i = awal + ukuranPadat;
+  }
+  return berkas;
+}
 
 const item = (kegiatan, status, extra = {}) => ({
   tanggal: 'Senin,03 November 2026', jam: '', lokasi: 'K6 Base Station',
@@ -180,6 +199,36 @@ test('buatDocxLaporan menghasilkan .docx yang tidak kosong', async () => {
     rencanaBulanDepan: ['Perawatan rutin'],
   });
   assert.ok(blob.size > 1000);
+});
+
+test('buatDocxLaporan memuat blok tanda tangan template November 2026', async () => {
+  const blob = await buatDocxLaporan({
+    bulanIdx: 10,
+    tahun: 2026,
+    kondisiUmum: 'Normal.',
+    progress: ringkasProgress([item('1M', 'Finish')]),
+    gangguan: [],
+    cp: [],
+    luarRencana: [],
+    personel: [],
+    kendala: [],
+    rencanaBulanDepan: [],
+  });
+  const berkas = isiZip(Buffer.from(await blob.arrayBuffer()));
+  const media = Object.keys(berkas).filter((n) => n.startsWith('word/media/'));
+  assert.equal(media.length, 1);
+  // Gambar tanda tangan hasil ekstrak template: JPEG 5209 byte.
+  assert.equal(berkas[media[0]].length, 5209);
+  assert.equal(berkas[media[0]][0], 0xff);
+  assert.equal(berkas[media[0]][1], 0xd8);
+  const xml = berkas['word/document.xml'].toString('utf8');
+  for (const teks of [
+    'PT. KCIC', 'Dep. Fixed Asset', 'Dandy Puji Setiawan',
+    'Foreman Communication Comprehensive Maintenance Halim',
+    '30 November 2026', // tanggal akhir bulan laporan
+  ]) {
+    assert.ok(xml.includes(teks), `teks tanda tangan hilang: ${teks}`);
+  }
 });
 
 // Item teks meniru keluaran pdfjs dari PDF CP asli 12_20_KCIC CP NO.354-26
