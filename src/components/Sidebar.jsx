@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import { IconDashboard, IconClipboard, IconGauge, IconUpload, IconLogout, IconBolt, IconCheckShield, IconLogInOut, IconTrackInOut } from './Icons';
 import { APP_VERSION, COPYRIGHT_LINE } from '../config/appInfo';
-import { isAdminEmail } from '../config/access';
+import { isReportsEmail } from '../config/access';
 import './navGroups.css';
 
 /* Ikon khusus menu bertingkat (dibuat di sini supaya Icons.jsx tidak perlu diubah). */
@@ -50,7 +50,7 @@ const MENU = [
 ];
 
 const FOREMAN_NAV_ITEM = { to: '/verifikasi', end: false, icon: IconCheckShield, label: 'Verifikasi' };
-// Grup Reports: hanya muncul untuk admin.
+// Grup Reports: hanya muncul untuk email berakses Reports (admin + daftar REPORTS_EMAILS).
 const REPORTS_GROUP = {
   key: 'reports', label: 'Reports', icon: IconClipboard,
   children: [
@@ -72,13 +72,13 @@ export default function Sidebar() {
   const { user, logout, isForeman, foremanRole } = useAuth();
   const { pathname } = useLocation();
   const initial = (user?.name || user?.email || '?').trim().charAt(0).toUpperCase();
-  const isAdmin = isAdminEmail(user?.email);
+  const bisaReports = isReportsEmail(user?.email);
   const menu = useMemo(() => {
-    const dasar = isAdmin
+    const dasar = bisaReports
       ? MENU.flatMap((m) => (m.key === 'perawatan' ? [m, REPORTS_GROUP] : [m]))
       : MENU;
     return isForeman ? [...dasar, FOREMAN_NAV_ITEM] : dasar;
-  }, [isAdmin, isForeman]);
+  }, [bisaReports, isForeman]);
 
   // Sidebar: grup yang berisi halaman aktif otomatis terbuka. Pilihan manual
   // teknisi (buka/tutup) tetap dihormati sampai pindah ke halaman di grup lain.
