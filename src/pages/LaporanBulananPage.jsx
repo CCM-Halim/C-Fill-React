@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/Toast';
-import { isAdminEmail } from '../config/access';
+import { isReportsEmail } from '../config/access';
 import {
   BULAN_ID, KONDISI_UMUM_BAWAAN, KENDALA_BAWAAN, RENCANA_BULAN_DEPAN_BAWAAN,
   namaFileLaporan,
@@ -39,7 +39,7 @@ export default function LaporanBulananPage() {
 
   useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
 
-  if (!isAdminEmail(user?.email)) return <Navigate to="/" replace />;
+  if (!isReportsEmail(user?.email)) return <Navigate to="/" replace />;
 
   const tahunList = [sekarang.getFullYear() - 1, sekarang.getFullYear(), sekarang.getFullYear() + 1];
   const bolehGenerate = sekarang.getDate() >= 28 || override;

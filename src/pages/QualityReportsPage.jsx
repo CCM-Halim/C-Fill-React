@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/Toast';
-import { isAdminEmail } from '../config/access';
+import { isReportsEmail } from '../config/access';
 import { KOLOM_HASIL, NILAI_HASIL, NILAI_K, isianAwal, kualifikasiBawaan, namaFileQuality } from '../lib/qualityReports';
 import { muatQuality, tulisQuality } from '../lib/qualityExcel';
 import { QUALITY_FOLDER_ID, cariSumberQuality, unduhSumberQuality, bacaKunjunganKuartal, simpanQualityKeDrive } from '../lib/qualityService';
@@ -66,7 +66,7 @@ export default function QualityReportsPage() {
     return () => clearTimeout(simpanTimer.current);
   }, [isian, fase, q, tahun]);
 
-  if (!isAdminEmail(user?.email)) return <Navigate to="/" replace />;
+  if (!isReportsEmail(user?.email)) return <Navigate to="/" replace />;
 
   const tahunList = [new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1];
 

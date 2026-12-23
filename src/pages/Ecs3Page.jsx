@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/Toast';
-import { isAdminEmail } from '../config/access';
+import { isReportsEmail } from '../config/access';
 import { BULAN_ECS3 } from '../lib/ecs3';
 import { buatEcs3, ECS3_TEMPLATE_FILE_ID } from '../lib/ecs3Service';
 
@@ -29,7 +29,7 @@ export default function Ecs3Page() {
   // Bebaskan memori file hasil saat halaman ditutup / hasil diganti.
   useEffect(() => () => { urlRef.current.forEach((u) => URL.revokeObjectURL(u)); }, []);
 
-  if (!isAdminEmail(user?.email)) return <Navigate to="/" replace />;
+  if (!isReportsEmail(user?.email)) return <Navigate to="/" replace />;
 
   const butuhFile = !ECS3_TEMPLATE_FILE_ID;
   const tahunList = [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/Toast';
-import { isAdminEmail } from '../config/access';
+import { isReportsEmail } from '../config/access';
 import {
   ISIAN_BAWAAN, PILIHAN_KEBERANGKATAN, buatTeksChat, formatHariTanggal,
   namaFilePdf, normalisasiKeberangkatan, teksPeserta,
@@ -42,7 +42,7 @@ export default function PermintaanKendaraanPage() {
 
   const teksChat = useMemo(() => buatTeksChat(isian), [isian]);
 
-  if (!isAdminEmail(user?.email)) return <Navigate to="/" replace />;
+  if (!isReportsEmail(user?.email)) return <Navigate to="/" replace />;
 
   const ubah = (kunci, nilai) => setIsian((s) => ({ ...s, [kunci]: nilai }));
   const ubahKendaraan = (i, kunci, nilai) => setIsian((s) => ({
