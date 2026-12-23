@@ -75,6 +75,7 @@ export default function QualityReportsPage() {
     try {
       let buffer;
       let namaSumber;
+      let peringatanSumber = null;
       if (fileLokal) {
         setStatus('Membaca file sumber dari perangkat...');
         buffer = await fileLokal.arrayBuffer();
@@ -82,7 +83,11 @@ export default function QualityReportsPage() {
       } else {
         setStatus('Mencari workbook tahun lalu di Drive...');
         const sumber = await cariSumberQuality(tahun);
-        if (!sumber) throw new Error(`Workbook tahun sebelum ${tahun} tidak ditemukan di folder Quality Reports. Pilih file sumber dari perangkat.`);
+        if (!sumber) throw new Error(
+          `Workbook Quality Reports bertahun berapa pun tidak ditemukan di folder Drive Quality Reports beserta subfoldernya. ` +
+          `Pastikan ada file seperti "${namaFileQuality(tahun - 1)}" (nama boleh bervariasi, yang penting ada kata Quality, Summary, dan tahunnya), ` +
+          'atau pilih file sumber dari perangkat.');
+        peringatanSumber = sumber.peringatan;
         setStatus(`Mengunduh ${sumber.nama}...`);
         buffer = await unduhSumberQuality(sumber.id);
         namaSumber = sumber.nama;
@@ -97,7 +102,7 @@ export default function QualityReportsPage() {
       for (const [k, v] of Object.entries(draf)) if (awal[k]) awal[k] = { ...awal[k], ...v };
       setQ(data);
       setIsian(awal);
-      setInfo({ namaSumber, kunjungan: kunjungan.length, peringatan, adaDraf: Object.keys(draf).length > 0 });
+      setInfo({ namaSumber, kunjungan: kunjungan.length, peringatan: [...(peringatanSumber ? [peringatanSumber] : []), ...peringatan], adaDraf: Object.keys(draf).length > 0 });
       setBuka({});
       setFase('form');
     } catch (e) {
