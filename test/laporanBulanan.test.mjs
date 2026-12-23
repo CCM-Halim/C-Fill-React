@@ -94,6 +94,38 @@ test('parseNamaFileCp: nomor CP, tanggal, dan detail dari nama file', () => {
   assert.equal(d.tanggal, null);
 });
 
+test('parseNamaFileCp: format nama file CP asli KCIC (bulan_tanggal & Mandarin)', () => {
+  // Dua nama file contoh asli dari pengguna, 22 Des 2026. modifiedTime sengaja
+  // bulan lain: tanggal & nomor CP harus tetap terbaca dari nama file, bukan
+  // jatuh ke modifiedTime (yang membuat file hilang dari laporan bulannya).
+  const a = parseNamaFileCp({
+    name: '12_20_KCIC_______CP_NO.354-26.pdf',
+    modifiedTime: '2026-11-30T17:00:00Z',
+  });
+  assert.equal(a.noCp, 'CP NO. 354-26');
+  assert.equal(a.sumberTanggal, 'nama file');
+  assert.equal(a.tanggal.getFullYear(), 2026);
+  assert.equal(a.tanggal.getMonth(), 11);
+  assert.equal(a.tanggal.getDate(), 20);
+
+  const b = parseNamaFileCp({
+    name: '12\u670815\u65e5KCIC\u65bd\u5de5\u7ef4\u4fee\u8ba1\u5212(CP NO.349-26).pdf',
+    modifiedTime: '2027-01-05T02:00:00Z',
+  });
+  assert.equal(b.noCp, 'CP NO. 349-26');
+  assert.equal(b.sumberTanggal, 'nama file');
+  assert.equal(b.tanggal.getFullYear(), 2026);
+  assert.equal(b.tanggal.getMonth(), 11);
+  assert.equal(b.tanggal.getDate(), 15);
+
+  const { daftar, peringatan } = pilihCpBulan([
+    { id: '1', name: '12_20_KCIC_______CP_NO.354-26.pdf', mimeType: 'application/pdf', modifiedTime: '2026-11-30T17:00:00Z' },
+    { id: '2', name: '12\u670815\u65e5KCIC\u65bd\u5de5\u7ef4\u4fee\u8ba1\u5212(CP NO.349-26).pdf', mimeType: 'application/pdf', modifiedTime: '2027-01-05T02:00:00Z' },
+  ], { bulanIdx: 11, tahun: 2026 });
+  assert.equal(daftar.length, 2);
+  assert.equal(peringatan.length, 0);
+});
+
 test('pilihCpBulan: hanya CP bulan laporan, yang tak bertanggal diperingatkan', () => {
   const files = [
     { id: '1', name: 'CP NO. 279-26 perawatan 03-11-2026.pdf', mimeType: 'application/pdf' },
@@ -204,6 +236,27 @@ test('parseBarisCpDariItemPdf: tag periode jadi "Perawatan 1M, 3M, 6M"', () => {
   assert.match(daftar[0].detail, /: Perawatan 1M, 3M, 6M di Stasiun Karawang/);
 });
 
+test('parseBarisCpDariItemPdf: baris Indonesia tinggi (CP 349/350) tetap terbaca', () => {
+  // Regresi 23 Des 2026: di CP 349-26/350-26 nama Indonesia 70pt di bawah
+  // angka No dan "Personel:" 78pt di bawahnya, sehingga jendela tetap +75pt
+  // lama memotongnya. Fixture: sub-baris Indonesia digeser +35pt, ditambah
+  // angka No baris sebelumnya + Personel-nya (nama Mandarin tidak boleh
+  // menempel ke baris itu) dan awal sub-baris Mandarin berikutnya.
+  const items = [
+    itemPdf('8', 23, 270),
+    itemPdf('Personel: 10', 1017, 325),
+    ...FIXTURE_CP.map((it) => (it.y >= 404 && it.str !== '9' ? { ...it, y: it.y + 35 } : it)),
+    itemPdf('KCIC 工务和房建部', 889, 560),
+    itemPdf('15', 20, 640),
+  ];
+  const { daftar, peringatan } = parseBarisCpDariItemPdf(items);
+  assert.equal(peringatan.length, 0);
+  assert.equal(daftar.length, 1);
+  assert.equal(daftar[0].noUrut, 9);
+  assert.equal(daftar[0].jumlahPersonel, 10);
+  assert.match(daftar[0].detail, /Rencana Konstruksi No\.9/);
+});
+
 test('parseBarisCpDariItemPdf: nama tidak ada -> daftar kosong', () => {
   const { daftar } = parseBarisCpDariItemPdf(
     FIXTURE_CP.filter((it) => !it.str.includes('Dandy')));
@@ -285,6 +338,29 @@ test('susunDetailCp: tanpa tag jadwal, Z tetap pekerjaan dari PDF', () => {
     '3 orang dikerahkan untuk melaksanakan pekerjaan ke-3 kereta cepat ' +
     'Jakarta-Bandung (Rencana Konstruksi No.9): pemeriksaan dan pemeliharaan ' +
     'peralatan telecommunication di K75+500');
+});
+
+test('susunDetailCp: tanpa baris jadwal tanggal CP, pakai tanggal keberangkatan sebelumnya', () => {
+  // Window time mulai 00:00 tanggal CP; shift malam berangkat malam
+  // sebelumnya, jadi lokasi/tag + hitungan shift malam dari 19/12.
+  const { daftar } = parseBarisCpDariItemPdf(FIXTURE_CP); // CP 20/12/2026
+  const jadwal19 = [
+    item('1M, 3M, 6M', 'Finish', { tanggal: 'Sabtu,19 Desember 2026', lokasi: 'K75+500' }),
+  ];
+  const shift19 = SHIFT_ROWS.map((r, i) => {
+    if (i === 0 || !r[1]) return r;
+    const salin = [...r];
+    salin[3 + 19] = i <= 2 ? 'M' : ''; // 2 orang shift malam 19/12
+    salin[3 + 20] = '';
+    return salin;
+  });
+  const r = susunDetailCp(daftar[0], { shiftRows: shift19, jadwalItems: jadwal19 });
+  assert.equal(r.detail,
+    '2 orang dikerahkan untuk melaksanakan pekerjaan ke-3 kereta cepat ' +
+    'Jakarta-Bandung (Rencana Konstruksi No.9): Perawatan 1M, 3M, 6M di K75+500');
+  assert.equal(r.tanggalSumber.getDate(), 19);
+  assert.equal(r.peringatan.length, 1);
+  assert.match(r.peringatan[0], /tanggal keberangkatan 19\/12\/2026/);
 });
 
 test('susunDetailCp: BIPO/jadwal tidak ada -> cadangan PDF + peringatan', () => {
