@@ -20,7 +20,7 @@ import { FOREMAN_EMAILS } from './foremen.js';
 export const EXTRA_ALLOWED_EMAILS = [
   'ccmhalimonsite@gmail.com',
 'dedysusanto223@gmail.com',
-  'fuadaziztri@gmail.com',
+  'azizfuadtri@gmail.com',
 ];
 
 // Gabungan final daftar yang diizinkan (dinormalisasi ke huruf kecil).
@@ -52,7 +52,7 @@ export function isAdminEmail(email) {
 // tombol Kelola Dashboard/Kelola Kartu tetap hanya untuk ADMIN_EMAILS.
 export const REPORTS_EMAILS = [
   ...ADMIN_EMAILS,
-  'fuadaziztri@gmail.com',
+  'azizfuadtri@gmail.com',
 ].map((e) => String(e).toLowerCase());
 
 export function isReportsEmail(email) {
