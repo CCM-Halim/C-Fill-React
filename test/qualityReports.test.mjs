@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   isianAwal, tahunSumber, pilihBarisTarget, namaFileQuality, namaSheetEcd,
   kmMeter, tanggalLaporan, kunciTanggal, kualifikasiBawaan, bacaKunjungan, cariTanggal, barisTarget,
+  kenaliWorkbookQuality, pilihSumberQuality,
 } from '../src/lib/qualityReports.js';
 
 // Baris jadwal (range B3:O120): idx 0 B tanggal, 1 C jam, 2 D lokasi, 3 E tag, 8 J status
@@ -131,4 +132,73 @@ test('isianAwal: D-H bawaan Good hanya di kolom yang berisi Good/Not Good, K men
   assert.equal(r.tanggal, '2027-08-04');
   assert.equal(r.perkiraan, false);
   assert.equal(r.tahunLalu.dh.E, 'Not Good');                     // bahan peringatan di form
+});
+
+test('kenaliWorkbookQuality: variasi nama file Drive diterima', () => {
+  const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const kasus = [
+    ['HLM_ECD-1_Annual_Communication_Equipment_Quality_Analysis_Summary-2025.xlsx', 2025],
+    ['HLM ECD-1 Annual Communication Equipment Quality Analysis Summary 2025.xlsx', 2025],
+    ['Quality Analysis Summary_2025.xlsx', 2025],
+    ['Quality Analysis Summary (2025).xlsx', 2025],
+    ['2025 Quality Analysis Summary.xlsx', 2025],
+    ['HLM_ECD-1_Quality_Analysis_Summary-2025 (1).xlsx', 2025],
+    ['HLM_ECD-1_Quality_Analysis_Summary-2025 - Copy.xlsx', 2025],
+    ['Quality Reports 2025.xlsx', 2025],
+    ['ECD-1 Quality 2025.xlsm', 2025],
+  ];
+  for (const [name, tahun] of kasus) {
+    assert.equal(kenaliWorkbookQuality({ name, mimeType: XLSX })?.tahun, tahun, name);
+  }
+  // Google Sheets hasil konversi: ekstensi hilang.
+  assert.equal(kenaliWorkbookQuality({
+    name: 'HLM_ECD-1_Annual_Communication_Equipment_Quality_Analysis_Summary-2025',
+    mimeType: 'application/vnd.google-apps.spreadsheet',
+  })?.tahun, 2025);
+  // Tahun hanya di nama folder tahun.
+  assert.equal(kenaliWorkbookQuality({
+    name: 'HLM_ECD-1_Annual_Communication_Equipment_Quality_Analysis_Summary.xlsx',
+    mimeType: XLSX, tahunFolder: 2025,
+  })?.tahun, 2025);
+  // Bukan workbook Quality Reports / tidak bisa dibaca.
+  assert.equal(kenaliWorkbookQuality({ name: 'Jadwal Kunjungan MR 2025.xlsx', mimeType: XLSX }), null);
+  assert.equal(kenaliWorkbookQuality({ name: 'Quality Analysis Summary-2025.pdf', mimeType: 'application/pdf' }), null);
+  assert.equal(kenaliWorkbookQuality({ name: 'Quality Analysis Summary-2025.xls', mimeType: 'application/vnd.ms-excel' }), null);
+  assert.equal(kenaliWorkbookQuality({ name: '2025', mimeType: 'application/vnd.google-apps.folder' }), null);
+  assert.equal(kenaliWorkbookQuality({ name: 'Quality Analysis Summary.xlsx', mimeType: XLSX }), null); // tanpa tahun di mana pun
+});
+
+test('pilihSumberQuality: tahun lampau terbaru menang, cadangan tahun sama/mendatang dengan peringatan', () => {
+  const f = (id, name, extra = {}) => ({ id, name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ...extra });
+  const baku = (y) => `HLM_ECD-1_Annual_Communication_Equipment_Quality_Analysis_Summary-${y}.xlsx`;
+
+  // Normal: 2025 untuk laporan 2026, mengalahkan 2024 dan 2026.
+  let r = pilihSumberQuality([f('a', baku(2024)), f('b', baku(2026)), f('c', baku(2025))], 2026);
+  assert.equal(r.id, 'c');
+  assert.equal(r.peringatan, null);
+
+  // Hanya ada workbook tahun yang sama (kasus tes Desember): dipakai + peringatan, tidak berhenti.
+  r = pilihSumberQuality([f('b', baku(2026))], 2026);
+  assert.equal(r.id, 'b');
+  assert.match(r.peringatan, /tahun 2026/);
+
+  // Hanya ada tahun mendatang: yang terdekat dipakai + peringatan.
+  r = pilihSumberQuality([f('d', baku(2028)), f('e', baku(2027))], 2026);
+  assert.equal(r.id, 'e');
+  assert.match(r.peringatan, /lebih baru/);
+
+  // Setahun: nama baku mengalahkan salinan " (1)"; duplikat id diabaikan.
+  r = pilihSumberQuality([
+    f('x', 'HLM_ECD-1_Quality_Analysis_Summary-2025 (1).xlsx', { modifiedTime: '2026-01-02' }),
+    f('y', baku(2025), { modifiedTime: '2026-01-01' }),
+    f('y', baku(2025)),
+  ], 2026);
+  assert.equal(r.id, 'y');
+
+  // Di subfolder tahun, nama tanpa tahun tetap ketemu.
+  r = pilihSumberQuality([f('z', 'HLM_ECD-1_Quality_Analysis_Summary.xlsx', { tahunFolder: 2025 })], 2026);
+  assert.equal(r.tahun, 2025);
+
+  assert.equal(pilihSumberQuality([], 2026), null);
+  assert.equal(pilihSumberQuality([f('q', 'Laporan lain 2025.xlsx')], 2026), null);
 });
