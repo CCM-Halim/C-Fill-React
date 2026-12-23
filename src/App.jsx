@@ -21,7 +21,6 @@ import PanduanProgressPage from './pages/PanduanProgressPage';
 import Ecs3Page from './pages/Ecs3Page';
 import QualityReportsPage from './pages/QualityReportsPage';
 import LaporanBulananPage from './pages/LaporanBulananPage';
-import LaporanTahunanPage from './pages/LaporanTahunanPage';
 import PermintaanKendaraanPage from './pages/PermintaanKendaraanPage';
 import { isAdminEmail } from './config/access';
 
@@ -64,9 +63,6 @@ function AppShell() {
           {isAdminEmail(user.email)
             ? <Route path="/laporan-bulanan" element={<LaporanBulananPage />} />
             : <Route path="/laporan-bulanan" element={<Navigate to="/" replace />} />}
-          {isAdminEmail(user.email)
-            ? <Route path="/laporan-tahunan" element={<LaporanTahunanPage />} />
-            : <Route path="/laporan-tahunan" element={<Navigate to="/" replace />} />}
           {isAdminEmail(user.email)
             ? <Route path="/permintaan-kendaraan" element={<PermintaanKendaraanPage />} />
             : <Route path="/permintaan-kendaraan" element={<Navigate to="/" replace />} />}
