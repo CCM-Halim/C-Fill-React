@@ -5,8 +5,9 @@
  */
 import {
   Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
-  AlignmentType, BorderStyle, WidthType, VerticalAlign,
+  AlignmentType, BorderStyle, WidthType, VerticalAlign, ImageRun,
 } from 'docx';
+import { tandaTanganDandyBytes } from './tandaTanganDandy.js';
 import {
   BULAN_ID, LABEL_PERIODE, formatTanggalPanjang, formatTanggalSingkat,
   tanggalAkhirBulan, kalimatProgress, kalimatCp,
@@ -19,10 +20,11 @@ const BORDER_TABEL = {
   insideHorizontal: GARIS, insideVertical: GARIS,
 };
 
-function para(teks, { bold = false, center = false, size = 22, after = 80 } = {}) {
+function para(teks, { bold = false, center = false, size = 22, after = 80, indentLeft = 0 } = {}) {
   return new Paragraph({
     alignment: center ? AlignmentType.CENTER : AlignmentType.LEFT,
     spacing: { after },
+    ...(indentLeft ? { indent: { left: indentLeft } } : {}),
     children: [new TextRun({ text: String(teks ?? ''), bold, size })],
   });
 }
@@ -183,11 +185,26 @@ export async function buatDocxLaporan(data) {
 
   isi.push(para('II. Lain - Lain', { bold: true, after: 200 }));
 
-  isi.push(para('PT. KCIC', { after: 40 }));
-  isi.push(para('Dep. Fixed Asset', { after: 200 }));
-  isi.push(para('Dandy Puji Setiawan', { bold: true, after: 40 }));
-  isi.push(para('Foreman Communication Comprehensive Maintenance Halim', { after: 40 }));
-  isi.push(para(formatTanggalPanjang(tanggalAkhirBulan(bulanIdx, tahun))));
+  // Blok tanda tangan mengikuti template November 2026: kotak di kanan
+  // halaman, teks tengah; "PT. KCIC / Dep. Fixed Asset" 10,5pt, gambar
+  // tanda tangan 2,28 x 1,94 inci, lalu nama/jabatan/tanggal akhir bulan
+  // 7,5pt. Indent kiri menempatkan blok selebar +-3,2 inci di kanan.
+  const ttd = { center: true, indentLeft: 5400 };
+  isi.push(para('PT. KCIC', { ...ttd, size: 21, after: 20 }));
+  isi.push(para('Dep. Fixed Asset', { ...ttd, size: 21, after: 60 }));
+  isi.push(new Paragraph({
+    alignment: AlignmentType.CENTER,
+    spacing: { after: 60 },
+    indent: { left: 5400 },
+    children: [new ImageRun({
+      type: 'jpg',
+      data: tandaTanganDandyBytes(),
+      transformation: { width: 219, height: 186 },
+    })],
+  }));
+  isi.push(para('Dandy Puji Setiawan', { ...ttd, size: 15, after: 20 }));
+  isi.push(para('Foreman Communication Comprehensive Maintenance Halim', { ...ttd, size: 15, after: 20 }));
+  isi.push(para(formatTanggalPanjang(tanggalAkhirBulan(bulanIdx, tahun)), { ...ttd, size: 15, after: 0 }));
 
   const doc = new Document({
     sections: [{
