@@ -58,6 +58,7 @@ const REPORTS_GROUP = {
     { to: '/quality-reports', icon: IconClipboard, label: 'Quality Reports' },
     { to: '/laporan-bulanan', icon: IconClipboard, label: 'Laporan Bulanan' },
     { to: '/permintaan-kendaraan', icon: IconClipboard, label: 'Form Kendaraan' },
+    { to: '/kpi-kertas-kerja', icon: IconClipboard, label: 'KPI Kertas Kerja' },
   ],
 };
 
