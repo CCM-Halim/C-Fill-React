@@ -9,6 +9,10 @@ import {
   slotPeriode, daftarNamaSumber, gabungHasilDrive, totalSlot, SITE_PER_BULAN,
 } from '../lib/kpiDrive';
 import { muatDataKpiDrive } from '../lib/kpiDriveService';
+import {
+  susunNilaiSiapIsi, teksNilaiPerOrang, tsvNilaiSiapIsi, csvNilaiSiapIsi,
+  penyebutBawaanPimpinan,
+} from '../lib/kpiNilaiSiapIsi';
 
 /**
  * KPI Kertas Kerja (akses Reports): unggah file KPI Kertas Kerja, ubah nilai
@@ -29,6 +33,7 @@ export default function KpiKertasKerjaPage() {
   const [hasilDrive, setHasilDrive] = useState(null);
   const [pemetaan, setPemetaan] = useState({});
   const [statusDrive, setStatusDrive] = useState('');
+  const [penyebut, setPenyebut] = useState({});
 
   if (!isReportsEmail(user?.email)) return <Navigate to="/" replace />;
 
@@ -118,8 +123,13 @@ export default function KpiKertasKerjaPage() {
           deputy: gabungan.deputy.hariKerja,
           teknisi: s.teknisi.map((_, i) => gabungan[i].hariKerja),
         },
+        hariTerjadwal: {
+          foreman: gabungan.foreman.hariTerjadwal,
+          deputy: gabungan.deputy.hariTerjadwal,
+        },
       },
     }));
+    setPenyebut({});
     showToast('Data Drive diterapkan ke form; nilai manual tetap bisa diubah sebelum unduh');
   }
 
@@ -149,10 +159,40 @@ export default function KpiKertasKerjaPage() {
     />
   );
 
+  const jumlahBulan = slotPeriode(periode).reduce((a, x) => a + x.bulan.length, 0);
+  const nilaiSiapIsi = isian
+    ? susunNilaiSiapIsi(isian, { penyebut, jumlahBulan }) : [];
+  const judulPeriode = `${PERIODE_KPI.find((x) => x.kunci === periode)?.label} ${tahun}`;
+  async function salinTeks(teks, pesan) {
+    try {
+      await navigator.clipboard.writeText(teks);
+      showToast(pesan);
+    } catch {
+      showToast('Gagal menyalin; salin manual dari tabelnya');
+    }
+  }
+  function unduhCsv() {
+    const blob = new Blob([csvNilaiSiapIsi(nilaiSiapIsi)], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Nilai_KPI_Siap_Isi_${periode}_${tahun}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+  const ubahPenyebut = (peran, kategori, nilai) => setPenyebut((s) => ({
+    ...s, [peran]: { ...s[peran], [kategori]: nilai },
+  }));
+
   const bagianPimpinan = (judul, peran) => (
     <div className="card">
       <div className="card-title">{judul}: {isian[peran].nama || '-'}</div>
       <div className="field-grid">
+        <label className="field">{peran === 'foreman'
+          ? 'Perbaikan Peralatan (manual, aplikasi KPI)'
+          : 'Corrective Maintenance (manual, aplikasi KPI)'}
+          {angkaInput(isian[peran].corrective ?? 0, (v) => ubahPimpinan(peran, 'corrective', v))}
+        </label>
         <label className="field">Emergency Drill
           {angkaInput(isian[peran].drill, (v) => ubahPimpinan(peran, 'drill', v))}
         </label>
@@ -330,6 +370,73 @@ export default function KpiKertasKerjaPage() {
                 </div>
               </div>
             ))}
+          </div>
+
+          <div className="card">
+            <div className="card-title">6. Nilai siap isi aplikasi KPI perusahaan</div>
+            <p className="muted">
+              Teknisi diisi angka mentah seperti Lampiran. Foreman diisi
+              nilai mentah bersatuan dengan targetnya: Perbaikan Peralatan
+              dan Emergency Drill target 0 Event, Perawatan mandiri target
+              276 Item (bawaan semester maupun tahunan, sesuai contoh
+              Planning KPI Foreman 12 bulan), Pekerjaan Administrasi
+              target 10 Report, Pengawasan Keselamatan target 118 Hari.
+              Deputy diisi persen: nilai mentah dibagi penyebut terjadwal
+              kali 100%. Penyebut bawaan Deputy: Corrective 0, Emergency
+              Drill 2, Perawatan Mandiri {SITE_PER_BULAN} site x {jumlahBulan} bulan,
+              Administrasi 10, Pengawasan hari dinas terjadwal Shift BIPO
+              periode ini (tanggal berkode selain libur). Semua target
+              Foreman dan penyebut Deputy bisa diubah.
+              Nilai mengikuti data Drive yang diterapkan dan isian manual
+              di atas; tanpa Drive, Perawatan Mandiri/Administrasi teknisi
+              dan Pengawasan memakai hasil Lampiran di file template.
+            </p>
+            {['foreman', 'deputy'].map((peran) => (
+              <div key={peran}>
+                <div className="card-title-sm">
+                  {peran === 'foreman' ? 'Target Foreman' : 'Penyebut Deputy Foreman'}
+                </div>
+                <div className="field-grid">
+                  {Object.entries(penyebutBawaanPimpinan(isian, peran, jumlahBulan)).map(([kat, bawaan]) => (
+                    <label className="field" key={kat}>{kat}
+                      {angkaInput(penyebut[peran]?.[kat] ?? bawaan,
+                        (v) => ubahPenyebut(peran, kat, v))}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {nilaiSiapIsi.map((orang) => (
+              <div key={`${orang.peran}-${orang.nama}`}>
+                <div className="card-title-sm">{orang.nama} ({orang.peran})</div>
+                {orang.kategori.map((k) => (
+                  <p className="muted" key={k.nama}>
+                    {k.nama}: {k.satuan
+                      ? `${k.nilai} ${k.satuan} (target ${k.target} ${k.satuan})`
+                      : orang.persen
+                        ? `${k.persen}% (${k.nilai}/${k.penyebut})` : k.nilai}
+                  </p>
+                ))}
+                <button
+                  className="btn" type="button"
+                  onClick={() => salinTeks(
+                    teksNilaiPerOrang(orang, judulPeriode),
+                    `Nilai ${orang.nama} tersalin`)}
+                >
+                  Salin nilai {orang.nama}
+                </button>
+              </div>
+            ))}
+            <button
+              className="btn" type="button"
+              onClick={() => salinTeks(tsvNilaiSiapIsi(nilaiSiapIsi),
+                'Semua nilai tersalin (TSV, tempel ke spreadsheet)')}
+            >
+              Salin semua (TSV)
+            </button>{' '}
+            <button className="btn" type="button" onClick={unduhCsv}>
+              Unduh CSV
+            </button>
           </div>
 
           <button className="btn btn-primary" type="button" onClick={unduh} disabled={sibuk}>
