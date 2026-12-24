@@ -23,10 +23,10 @@ export const LAPORAN_FOLDER_ID =
 
 const MIME_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const MIME_FOLDER = 'application/vnd.google-apps.folder';
-const TAB_JADWAL = ['Jadwal Kunjungan MR', 'Jadwal Kunjungan MR New', 'jadwal kunjungan MR New'];
+export const TAB_JADWAL = ['Jadwal Kunjungan MR', 'Jadwal Kunjungan MR New', 'jadwal kunjungan MR New'];
 
 /** File CP di folder CP + satu tingkat subfolder (mis. subfolder per bulan). */
-async function daftarFileCp() {
+export async function daftarFileCp() {
   const isi = await listFilesInFolder(CP_FOLDER_ID);
   const files = isi.filter((f) => f.mimeType !== MIME_FOLDER);
   for (const sub of isi.filter((f) => f.mimeType === MIME_FOLDER)) {
@@ -145,13 +145,13 @@ export async function muatDataLaporan(bulanIdx, tahun, onStatus = () => {}) {
 }
 
 /** Simpan .docx ke folder Drive laporan; nama sama diganti isinya. */
-export async function simpanLaporanKeDrive(nama, blob) {
+export async function simpanLaporanKeDrive(nama, blob, keterangan = 'Laporan Bulanan otomatis dari C-Fill') {
   const file = new File([blob], nama, { type: MIME_DOCX });
   const ada = await findFileByExactName(LAPORAN_FOLDER_ID, nama);
   if (ada) {
     await replaceFileContent(ada.id, file);
     return { diganti: true, link: `https://drive.google.com/file/d/${ada.id}/view` };
   }
-  const baru = await uploadFileToFolder(LAPORAN_FOLDER_ID, file, 'Laporan Bulanan otomatis dari C-Fill');
+  const baru = await uploadFileToFolder(LAPORAN_FOLDER_ID, file, keterangan);
   return { diganti: false, link: baru.webViewLink || `https://drive.google.com/file/d/${baru.id}/view` };
 }
