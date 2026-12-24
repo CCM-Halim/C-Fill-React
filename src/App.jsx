@@ -22,6 +22,7 @@ import Ecs3Page from './pages/Ecs3Page';
 import QualityReportsPage from './pages/QualityReportsPage';
 import LaporanBulananPage from './pages/LaporanBulananPage';
 import PermintaanKendaraanPage from './pages/PermintaanKendaraanPage';
+import KpiKertasKerjaPage from './pages/KpiKertasKerjaPage';
 import { isReportsEmail } from './config/access';
 
 function AppShell() {
@@ -66,6 +67,9 @@ function AppShell() {
           {isReportsEmail(user.email)
             ? <Route path="/permintaan-kendaraan" element={<PermintaanKendaraanPage />} />
             : <Route path="/permintaan-kendaraan" element={<Navigate to="/" replace />} />}
+          {isReportsEmail(user.email)
+            ? <Route path="/kpi-kertas-kerja" element={<KpiKertasKerjaPage />} />
+            : <Route path="/kpi-kertas-kerja" element={<Navigate to="/" replace />} />}
           {isForeman ? (
             <>
               <Route path="/verifikasi" element={<VerifikasiIndex />} />
