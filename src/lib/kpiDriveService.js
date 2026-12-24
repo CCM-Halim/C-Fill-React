@@ -72,7 +72,7 @@ async function fileBulanDariFolder(list, sumber, { bulanIdx, tahun, kataKunci })
 export async function muatDataKpiDrive(periode, tahun, onStatus = () => {}) {
   const slots = slotPeriode(periode);
   const hasil = {
-    perawatan: {}, instrumen: {}, hariKerja: {}, pic: {},
+    perawatan: {}, instrumen: {}, hariKerja: {}, hariTerjadwal: {}, pic: {},
     situsPerSlot: slotKosong(),
     labelSlot: slots.map((s) => s.label),
     bulanTerbaca: [], sumber: [], peringatan: [],
@@ -119,7 +119,7 @@ export async function muatDataKpiDrive(periode, tahun, onStatus = () => {}) {
       }
 
       // --- Shift BIPO + PIC: folder shift > tahun > bulan, cadangan tab jadwal.
-      let shift = { hariKerja: {}, personilMalam: new Map(), error: null };
+      let shift = { hariKerja: {}, hariTerjadwal: {}, personilMalam: new Map(), error: null };
       let shiftTerbaca = false;
       const bacaShiftDari = async (spreadsheetId, tabs, labelSumber) => {
         const cariTab = cariTabDari(tabs);
@@ -175,6 +175,8 @@ export async function muatDataKpiDrive(periode, tahun, onStatus = () => {}) {
       }
       Object.entries(shift.hariKerja).forEach(([nama, hari]) =>
         tambahKeSlot(hasil.hariKerja, nama, slotIdx, hari));
+      Object.entries(shift.hariTerjadwal || {}).forEach(([nama, hari]) =>
+        tambahKeSlot(hasil.hariTerjadwal, nama, slotIdx, hari));
 
       // --- Poin Perawatan Mandiri: tab jadwal, cadangan file rencana kerja.
       const terapkanPoin = (items, labelSumber) => {

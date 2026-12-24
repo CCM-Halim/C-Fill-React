@@ -136,21 +136,28 @@ export function kodeShiftMalam(kode) {
 
 /**
  * Baca Shift BIPO satu bulan.
- * Return { hariKerja:{nama:hari}, personilMalam:Map hari->[nama], error }
+ * Return { hariKerja:{nama:hari}, hariTerjadwal:{nama:hari},
+ *          personilMalam:Map hari->[nama], error }
+ * hariTerjadwal = tanggal berkode selain L/libur/kosong (dinas terjadwal
+ * di Shift BIPO, termasuk cuti/sakit) — penyebut Pengawasan F/DF.
  */
 export function bacaShiftBipoBulan(rows, { bulanIdx }) {
   const peta = petaKolomTanggal(rows, bulanIdx);
   if (!peta) {
     return {
-      hariKerja: {}, personilMalam: new Map(),
+      hariKerja: {}, hariTerjadwal: {}, personilMalam: new Map(),
       error: `Baris tanggal ${BULAN_PANJANG[bulanIdx]} tidak ditemukan di sheet Shift BIPO.`,
     };
   }
   const hariKerja = {};
+  const hariTerjadwal = {};
   const personilMalam = new Map();
   for (const { nama, row } of barisPersonil(rows, peta.hdr)) {
     const hariHadir = new Set();
+    const hariJadwal = new Set();
     for (const { kol, hari } of peta.kolom) {
+      const kode = selTeks(row[kol]).toUpperCase();
+      if (kode && kode !== 'L' && kode !== 'LIBUR' && kode !== '-') hariJadwal.add(hari);
       if (kodeHariKerja(row[kol])) hariHadir.add(hari);
       if (kodeShiftMalam(row[kol])) {
         if (!personilMalam.has(hari)) personilMalam.set(hari, []);
@@ -158,8 +165,9 @@ export function bacaShiftBipoBulan(rows, { bulanIdx }) {
       }
     }
     if (hariHadir.size) hariKerja[nama] = (hariKerja[nama] || 0) + hariHadir.size;
+    if (hariJadwal.size) hariTerjadwal[nama] = (hariTerjadwal[nama] || 0) + hariJadwal.size;
   }
-  return { hariKerja, personilMalam, error: null };
+  return { hariKerja, hariTerjadwal, personilMalam, error: null };
 }
 
 // --- Sheet PIC Shift --------------------------------------------------------
@@ -239,7 +247,7 @@ export function cocokkanNamaSumber(namaSumber, roster) {
 /** Semua nama sumber dari hasil Drive + pemetaan bawaannya. */
 export function daftarNamaSumber(hasil, roster) {
   const nama = new Set();
-  for (const metrik of ['perawatan', 'instrumen', 'hariKerja', 'pic']) {
+  for (const metrik of ['perawatan', 'instrumen', 'hariKerja', 'hariTerjadwal', 'pic']) {
     Object.keys(hasil?.[metrik] || {}).forEach((n) => nama.add(n));
   }
   return [...nama].sort().map((n) => ({
@@ -255,9 +263,9 @@ export function gabungHasilDrive(hasil, pemetaan, roster) {
   const kosong = () => [0, 0, 0, 0, 0, 0];
   const per = {};
   roster.forEach((r) => {
-    per[r.kunci] = { perawatan: kosong(), instrumen: kosong(), hariKerja: kosong(), pic: kosong() };
+    per[r.kunci] = { perawatan: kosong(), instrumen: kosong(), hariKerja: kosong(), hariTerjadwal: kosong(), pic: kosong() };
   });
-  for (const metrik of ['perawatan', 'instrumen', 'hariKerja', 'pic']) {
+  for (const metrik of ['perawatan', 'instrumen', 'hariKerja', 'hariTerjadwal', 'pic']) {
     for (const [nama, slot] of Object.entries(hasil?.[metrik] || {})) {
       const kunci = pemetaan?.[nama];
       if (kunci == null || kunci === 'abaikan' || !per[kunci]) continue;

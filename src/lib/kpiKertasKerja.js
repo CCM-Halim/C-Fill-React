@@ -44,8 +44,8 @@ export const JUMLAH_TEKNISI = 11;
 
 // Peta sel: satu-satunya tempat alamat sel ditulis.
 export const PETA_SEL = {
-  foreman: { sheet: 'Lampiran KPI F', nama: 'B3', drill: 'C3', admin: 'E3', perawatanBaris: 2 },
-  deputy: { sheet: 'Lampiran KPI DF', nama: 'B3', drill: 'C3', admin: 'E3', perawatanBaris: 3 },
+  foreman: { sheet: 'Lampiran KPI F', nama: 'B3', drill: 'C3', admin: 'E3', pengawasan: 'F3', perawatanBaris: 2 },
+  deputy: { sheet: 'Lampiran KPI DF', nama: 'B3', drill: 'C3', admin: 'E3', pengawasan: 'F3', perawatanBaris: 3 },
   // Teknisi baris 2..12 di Lampiran Technician; baris statistiknya 4..14
   // (Perawatan Mandiri) dan 2..12 (PIC Serah Terima).
   teknisi: { sheet: 'Lampiran KPI Technician', barisAwal: 2, corrective: 'E', tambahan: 'F' },
@@ -89,6 +89,9 @@ function bacaPimpinan(workbook, peta) {
     admin: nilaiAngkaSel(lampiran.getCell(peta.admin)),
     perawatan: BULAN_PERAWATAN.map((_, i) =>
       nilaiAngkaSel(perawatan.getCell(peta.perawatanBaris, 3 + i))),
+    // Hasil cache rumus Lampiran saat file terakhir dihitung Excel —
+    // cadangan nilai siap isi bila data Drive belum diterapkan.
+    pengawasan: nilaiAngkaSel(lampiran.getCell(peta.pengawasan)),
   };
 }
 
@@ -114,6 +117,13 @@ export function bacaIsianKpi(workbook) {
       tambahan: nilaiAngkaSel(lampiranTeknisi.getCell(`${PETA_SEL.teknisi.tambahan}${baris}`)),
       picJuli: nilaiAngkaSel(pic.getCell(`${PETA_SEL.pic.juli}${barisPic}`)),
       picAgustus: nilaiAngkaSel(pic.getCell(`${PETA_SEL.pic.agustus}${barisPic}`)),
+      // Hasil cache rumus Lampiran Technician (B/C/D) — cadangan nilai
+      // siap isi bila data Drive belum diterapkan.
+      lampiran: {
+        drill: nilaiAngkaSel(lampiranTeknisi.getCell(`B${baris}`)),
+        perawatan: nilaiAngkaSel(lampiranTeknisi.getCell(`C${baris}`)),
+        admin: nilaiAngkaSel(lampiranTeknisi.getCell(`D${baris}`)),
+      },
     };
   });
   return {
