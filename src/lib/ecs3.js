@@ -237,8 +237,10 @@ export function susunIsian(pekerjaan, skema, hariTersedia) {
 
 /**
  * Susun angka isian ECS-3 berbasis ECS2.
- *   itemRows = [{ item, row }] item ECS2 yang terjadwal bulan itu beserta
- *              baris "Scheduled"-nya di ECS3 hasil pembangunan ulang.
+ *   itemRows = [{ item, row }] SEMUA item ECS2 tahun itu beserta baris
+ *              "Scheduled"-nya di ECS3 hasil pembangunan ulang. Item yang
+ *              tidak terjadwal bulan itu (qtyBulan 0) tetap tampil B-G tapi
+ *              tidak pernah terisi angka (H sampai Total kosong).
  *   bulanan  = { kunci: row } baris Maintenance bulanan dari template.
  * Tag jadwal 3M/6M/1Y mengisi semua item ECS2 berfrekuensi sama di blok
  * lokasi itu; 1M mengisi baris Maintenance bulanan. Item 2/3 Years (dan
@@ -255,6 +257,7 @@ export function susunIsianEcs2(pekerjaan, itemRows, bulanan, hariTersedia) {
 
   const perBlokFreq = new Map(); // `${blok}|${freqKey}` -> [row]
   for (const { item, row } of itemRows) {
+    if (!(item.qtyBulan > 0)) continue; // tidak terjadwal bulan ini: tampil kosong, tidak diisi tag
     if (!item.blok || !item.freqKey) continue;
     const kunci = `${item.blok}|${item.freqKey}`;
     if (!perBlokFreq.has(kunci)) perBlokFreq.set(kunci, []);
@@ -310,6 +313,7 @@ export function susunIsianEcs2(pekerjaan, itemRows, bulanan, hariTersedia) {
   const sel = [...peta.values()];
   const total = totalPerBaris(sel);
   const rencanaTidakSama = itemRows
+    .filter(({ item }) => item.qtyBulan > 0)
     .map(({ item, row }) => ({ item, row, totalScheduled: total.get(row)?.jadwal || 0, qtyBulan: item.qtyBulan }))
     .filter((x) => x.totalScheduled !== x.qtyBulan);
 

@@ -138,6 +138,10 @@ export function bacaEcs2(grid) {
       if (/^reviewer\b/.test(norm(cat))) break; // blok tanda tangan: selesai
       continue;
     }
+    // Header ECS2 digabung vertikal beberapa baris; pembaca Excel mengulang
+    // nilai master merge ke baris di bawahnya, jadi baris header berulang
+    // ("Work Content" / "Equipment Location") bukan item pekerjaan.
+    if (norm(workContent) === 'work content' || norm(teks(r, 'location')) === 'equipment location') continue;
     if (cat) category = cat;
     const locBaru = teks(r, 'location');
     const descBaru = teks(r, 'description');
@@ -191,7 +195,21 @@ export function bacaEcs2(grid) {
 export function itemEcs2Bulan(items, bulan) {
   return (items || [])
     .filter((i) => (i.months?.[bulan] || 0) > 0)
-    .map((i) => ({ ...i, qtyBulan: i.months[bulan] }));
+    .map((i) => ({ ...i, qtyBulan: i.months[bulan], terjadwal: true }));
+}
+
+/**
+ * SEMUA item ECS2 tahun itu untuk ECS3 bulan tersebut, urut ECS2.
+ * Aturan user 31 Des 2026: lokasi/item yang tidak ada pekerjaan bulan itu
+ * tetap tampil di hasil generate (kolom B-G terisi), hanya kolom H sampai
+ * terakhir yang dikosongi. Item terjadwal (qtyBulan > 0) seperti sebelumnya.
+ * Tiap item ditambah qtyBulan dan terjadwal (qtyBulan > 0).
+ */
+export function itemEcs2SemuaBulan(items, bulan) {
+  return (items || []).map((i) => {
+    const qtyBulan = i.months?.[bulan] || 0;
+    return { ...i, qtyBulan, terjadwal: qtyBulan > 0 };
+  });
 }
 
 /** Nama file acuan ECS2 per tahun di penyimpanan. */

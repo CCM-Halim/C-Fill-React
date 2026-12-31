@@ -135,12 +135,16 @@ const KOLOM_D = 4;
 const KOLOM_F = 6;
 
 /**
- * Bangun ulang baris item ECS3 dari item ECS2 yang terjadwal bulan itu.
- * Kolom C-H diisi dari ECS2 (C lokasi, D description, E work content,
- * F unit, G frekuensi, H kuantitas rencana bulan itu); kolom I ke kanan
- * (Scheduled/Completed, tanggal, Total) mengikuti contoh pasangan baris
- * template. Baris Maintenance bulanan template dipertahankan sesudah item
- * ECS2, header dan blok tanda tangan ("Prepare by" ke bawah) digeser utuh.
+ * Bangun ulang baris item ECS3 dari SEMUA item ECS2 tahun itu.
+ * Kolom B-G diisi dari ECS2 (C lokasi, D description, E work content,
+ * F unit, G frekuensi); H kuantitas rencana bulan itu hanya untuk item
+ * terjadwal bulan itu — item tidak terjadwal H-nya kosong dan barisnya
+ * dicatat di tpl.barisKosong supaya tanggal/Total juga kosong (aturan
+ * user 31 Des 2026: lokasi tanpa pekerjaan bulan itu tetap tampil).
+ * Label I Scheduled/Completed tetap ada sebagai struktur baris.
+ * Kolom I ke kanan mengikuti contoh pasangan baris template. Baris
+ * Maintenance bulanan template dipertahankan sesudah item ECS2, header
+ * dan blok tanda tangan ("Prepare by" ke bawah) digeser utuh.
  *
  * Mengubah tpl di tempat: tpl.skema dan tpl.hRencana diperbarui.
  * Return { itemRows: [{ item, row }], bulanan: { kunci: row } }.
@@ -188,6 +192,7 @@ export function siapkanBarisEcs2(tpl, itemsBulan) {
   const bulanan = {};
   const semuaBaris = [];
   const hRencana = new Map();
+  const barisKosong = new Set(); // item ECS2 tidak terjadwal bulan itu: H s.d. Total kosong
 
   entri.forEach((e, idx) => {
     const row = barisMulai + idx * 2;
@@ -220,13 +225,18 @@ export function siapkanBarisEcs2(tpl, itemsBulan) {
     } else {
       const { item } = e;
       itemRows.push({ item, row });
-      hRencana.set(row, item.qtyBulan);
       ws.getCell(row, KOLOM_C).value = item.location;
       ws.getCell(row, KOLOM_D).value = item.description;
       ws.getCell(row, KOLOM_E).value = item.workContent;
       ws.getCell(row, KOLOM_F).value = item.unit;
       ws.getCell(row, KOLOM_G).value = item.frequency;
-      ws.getCell(row, KOLOM_H).value = item.qtyBulan;
+      if (item.qtyBulan > 0) {
+        hRencana.set(row, item.qtyBulan);
+        ws.getCell(row, KOLOM_H).value = item.qtyBulan;
+      } else {
+        barisKosong.add(row);
+        ws.getCell(row, KOLOM_H).value = null;
+      }
     }
 
     for (const m of polaMerge) {
@@ -263,6 +273,7 @@ export function siapkanBarisEcs2(tpl, itemsBulan) {
 
   tpl.skema = { blok: {}, bulanan, semuaBaris };
   tpl.hRencana = hRencana;
+  tpl.barisKosong = barisKosong;
   tpl.barisFooter = barisFooter + delta;
   return { itemRows, bulanan };
 }
@@ -306,11 +317,27 @@ export async function tulisEcs3(tpl, plan, { sertakanCompleted = true } = {}) {
   for (const r of skema.semuaBaris) {
     const t = total.get(r) || { jadwal: 0, selesai: 0 };
     const selesai = sertakanCompleted ? t.selesai : 0;
+    const h = ws.getCell(r, KOLOM_H);
+    if (tpl.barisKosong?.has(r)) {
+      // Item ECS2 tidak terjadwal bulan itu: H, tanggal, Total kosong
+      // (bukan 0, bukan rumus) — item B-G dan label I tetap tampil.
+      ws.getCell(r, kolomTotal).value = null;
+      ws.getCell(r + 1, kolomTotal).value = null;
+      (h.isMerged ? h.master : h).value = null;
+      continue;
+    }
+    if (!tpl.hRencana?.has(r) && t.jadwal === 0) {
+      // Baris Maintenance bulanan tanpa kunjungan 1M bulan itu: kosong juga,
+      // bukan rumus menghasilkan 0 (bulan tanpa pekerjaan: H s.d. Total kosong).
+      ws.getCell(r, kolomTotal).value = null;
+      ws.getCell(r + 1, kolomTotal).value = null;
+      (h.isMerged ? h.master : h).value = null;
+      continue;
+    }
     ws.getCell(r, kolomTotal).value = { formula: `SUM(${a}${r}:${b}${r})`, result: t.jadwal };
     ws.getCell(r + 1, kolomTotal).value = { formula: `SUM(${a}${r + 1}:${b}${r + 1})`, result: selesai };
-    const h = ws.getCell(r, KOLOM_H);
     if (tpl.hRencana?.has(r)) {
-      // Item ECS2: H = kuantitas rencana bulan itu dari ECS2, bukan hitungan jadwal.
+      // Item ECS2 terjadwal: H = kuantitas rencana bulan itu dari ECS2, bukan hitungan jadwal.
       (h.isMerged ? h.master : h).value = tpl.hRencana.get(r);
     } else {
       (h.isMerged ? h.master : h).value = { formula: `${hurufTotal}${r}`, result: t.jadwal };

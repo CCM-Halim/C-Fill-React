@@ -24,7 +24,7 @@ import {
   uploadFileToFolder, replaceFileContent, trashFile, downloadFileArrayBuffer,
 } from './driveApi';
 import { bacaPekerjaan, susunIsianEcs2, namaFileEcs3, KATEGORI_LABEL, BULAN_ECS3 } from './ecs3';
-import { itemEcs2Bulan, namaFileEcs2, tahunDariNamaEcs2 } from './ecs2';
+import { itemEcs2SemuaBulan, namaFileEcs2, tahunDariNamaEcs2 } from './ecs2';
 import { bacaEcs2Buffer } from './ecs2Excel';
 import { daftarEcs2Lokal, simpanEcs2Lokal, ambilEcs2Lokal, hapusEcs2Lokal } from './ecs2Store';
 import { muatTemplateEcs3, siapkanBarisEcs2, tulisEcs3 } from './ecs3Excel';
@@ -175,8 +175,20 @@ export async function ambilEcs2(tahun) {
  * Return { berkas: { prepared, completed }, ringkasan }
  */
 export async function buatEcs3({ bulan, tahun, templateBuffer = null, ecs2Buffer = null }) {
+  const peringatanJadwal = [];
   const [rows, buffer, bufferEcs2] = await Promise.all([
-    bacaJadwalEcs3(bulan, tahun),
+    // Jadwal bulan itu belum ada (folder bulanan belum dibuat) bukan error:
+    // ECS3 tetap digenerate dengan semua item B-G dan H s.d. Total kosong.
+    bacaJadwalEcs3(bulan, tahun).catch((e) => {
+      if (/Belum ada folder bulanan/.test(String(e?.message || e))) {
+        peringatanJadwal.push({
+          jenis: 'jadwal-kosong',
+          pesan: `Jadwal Kunjungan MR ${BULAN_ECS3[bulan]} ${tahun} belum ada, jadi ECS3 dibuat tanpa angka Scheduled/Completed (semua item tetap tampil, kolom H sampai Total kosong).`,
+        });
+        return [];
+      }
+      throw e;
+    }),
     templateBuffer ? Promise.resolve(templateBuffer) : ambilTemplateEcs3(),
     ecs2Buffer ? Promise.resolve(ecs2Buffer) : ambilEcs2(tahun),
   ]);
@@ -188,14 +200,17 @@ export async function buatEcs3({ bulan, tahun, templateBuffer = null, ecs2Buffer
   }
 
   const { items, peringatan: pEcs2 } = await bacaEcs2Buffer(bufferEcs2);
-  const itemsBulan = itemEcs2Bulan(items, bulan);
-  if (itemsBulan.length === 0) {
-    throw new Error(`Di ECS2 ${tahun} tidak ada item yang terjadwal pada ${BULAN_ECS3[bulan]} ${tahun} (kuantitas bulan itu semua nol), jadi tidak ada item ECS3 yang bisa dibuat.`);
-  }
+  // Semua item ECS2 tahun itu tampil; yang tidak terjadwal bulan ini
+  // tampil B-G dengan H s.d. Total kosong (aturan user 31 Des 2026).
+  const itemsBulan = itemEcs2SemuaBulan(items, bulan);
+  const itemTerjadwal = itemsBulan.filter((i) => i.terjadwal).length;
 
   const { pekerjaan, peringatan: pBaca, tanpaTag } = bacaPekerjaan(rows, { bulan, tahun });
-  if (pekerjaan.length === 0) {
-    throw new Error('Tidak ada pekerjaan bertag periode (1M/3M/6M/1Y) di jadwal bulan ini, jadi tidak ada yang bisa diisi.');
+  if (pekerjaan.length === 0 && peringatanJadwal.length === 0) {
+    peringatanJadwal.push({
+      jenis: 'jadwal-kosong',
+      pesan: `Tidak ada pekerjaan bertag periode (1M/3M/6M/1Y) di Jadwal Kunjungan MR ${BULAN_ECS3[bulan]} ${tahun}, jadi ECS3 dibuat tanpa angka Scheduled/Completed (semua item tetap tampil, kolom H sampai Total kosong).`,
+    });
   }
 
   const tpl = await muatTemplateEcs3(buffer);
@@ -231,8 +246,8 @@ export async function buatEcs3({ bulan, tahun, templateBuffer = null, ecs2Buffer
       belum: pekerjaan.filter((p) => !p.selesai).length,
       tanpaTag,
       kunjungan,
-      ecs2: { tahun, totalItem: items.length, itemBulan: itemsBulan.length, rencanaTidakSama: plan.rencanaTidakSama.length },
-      peringatan: [...pEcs2, ...pBaca, ...plan.peringatan, ...peringatanRencana],
+      ecs2: { tahun, totalItem: items.length, itemBulan: itemTerjadwal, rencanaTidakSama: plan.rencanaTidakSama.length },
+      peringatan: [...peringatanJadwal, ...pEcs2, ...pBaca, ...plan.peringatan, ...peringatanRencana],
     },
   };
 }
