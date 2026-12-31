@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { bacaEcs2, itemEcs2Bulan, kunciFrekuensiEcs2, blokLokasiEcs2, namaFileEcs2, tahunDariNamaEcs2 } from '../src/lib/ecs2.js';
+import { bacaEcs2, itemEcs2Bulan, itemEcs2SemuaBulan, kunciFrekuensiEcs2, blokLokasiEcs2, namaFileEcs2, tahunDariNamaEcs2 } from '../src/lib/ecs2.js';
 import { bacaEcs2Buffer } from '../src/lib/ecs2Excel.js';
 import { bacaPekerjaan, susunIsianEcs2 } from '../src/lib/ecs3.js';
 import { muatTemplateEcs3, siapkanBarisEcs2, tulisEcs3 } from '../src/lib/ecs3Excel.js';
@@ -16,6 +16,8 @@ const gridEcs2 = [
   H([[2, 'Category'], [3, 'S/N'], [4, 'Equipment Location'], [5, 'Description'], [6, 'Work Content'], [7, 'Unit'], [8, 'Total Number'], [9, 'Annual Schedule Quantity\n(year)'], [10, 'Annual Frequency'], [11, 'Working hours (unit: work)'], [13, 'Monthly maintenance schedule']]),
   H([[11, 'Unit working hours'], [12, 'Total working hours'], ...Array.from({ length: 12 }, (_, i) => [13 + i, i + 1])]),
   H(Array.from({ length: 12 }, (_, i) => [13 + i, 'Quantity'])),
+  // header tergabung vertikal terbaca berulang di baris bawahnya: bukan item
+  H([[2, 'Category'], [3, 'S/N'], [4, 'Equipment Location'], [5, 'Description'], [6, 'Work Content'], [7, 'Unit'], [10, 'Annual Frequency']]),
   // Transmission triwulan: terjadwal Jan & Apr
   H([[2, 'Chronology'], [3, 1], [4, 'Station signal tower-2\nK0 Halim'], [5, 'Transmission'], [6, '1. Cek status'], [7, 'Set'], [8, 4], [9, 8], [10, 'Triwulan'], [13, 4], [16, 4]]),
   // lanjutan Transmission half year: hanya Jul
@@ -171,4 +173,76 @@ test('bacaEcs2Buffer: workbook ECS2 mini terbaca dari buffer', async () => {
   const hasil = await bacaEcs2Buffer(Buffer.from(await wb.xlsx.writeBuffer()));
   assert.equal(hasil.namaSheet, 'ECS2 Halim');
   assert.equal(hasil.items.length, 6);
+});
+
+test('itemEcs2SemuaBulan + tulisEcs3: item tidak terjadwal tetap tampil B-G, H s.d. Total kosong', async () => {
+  const { items } = bacaEcs2(gridEcs2);
+  const semua = itemEcs2SemuaBulan(items, 0); // Januari: 6 item, 3 terjadwal
+  assert.equal(semua.length, 6);
+  assert.deepEqual(semua.map((i) => i.terjadwal), [true, false, true, false, false, true]);
+
+  const tpl = await muatTemplateEcs3(await templateMini());
+  const { itemRows, bulanan } = siapkanBarisEcs2(tpl, semua);
+  assert.deepEqual(itemRows.map((x) => x.row), [5, 7, 9, 11, 13, 15]);
+  assert.deepEqual(bulanan, { bts: 17, relay: 19 });
+
+  const { pekerjaan } = bacaPekerjaan([
+    j('Kamis,01 Januari 2027', 'K0 Signal Tower', '1M, 3M, 1Y', 'Finish'),
+  ], { bulan: 0, tahun: 2027 });
+  const plan = susunIsianEcs2(pekerjaan, itemRows, bulanan, new Set(tpl.kolomHari.keys()));
+  // Tag 3M/1Y hanya mengisi item terjadwal; rencanaTidakSama hanya item terjadwal
+  assert.deepEqual(plan.rencanaTidakSama.map((x) => x.item.description), ['Transmission', 'BTS', 'Transmission']);
+
+  const baca = async (buf) => { const w = new ExcelJS.Workbook(); await w.xlsx.load(buf); return w.worksheets[0]; };
+  const ws = await baca(await tulisEcs3(tpl, plan, { sertakanCompleted: true }));
+
+  // Item tidak terjadwal (Fan cleaning, Half year): B-G tampil, H/tanggal/Total kosong, label I tetap
+  assert.equal(ws.getCell(7, 5).value, '1. Fan cleaning');
+  assert.equal(ws.getCell(7, 6).value, 'Set');
+  assert.equal(ws.getCell(7, 7).value, 'Half year');
+  assert.equal(ws.getCell(7, 8).value, null);
+  assert.equal(ws.getCell(7, 9).value, 'Scheduled');
+  assert.equal(ws.getCell(8, 9).value, 'Completed');
+  for (let c = 10; c <= 41; c++) {
+    assert.equal(ws.getCell(7, c).value, null, `baris 7 kolom ${c} harus kosong`);
+    assert.equal(ws.getCell(8, c).value, null, `baris 8 kolom ${c} harus kosong`);
+  }
+  // 2/3 Years tidak terjadwal Januari juga tampil kosong
+  assert.equal(ws.getCell(11, 5).value, '1. Main control board switch');
+  assert.equal(ws.getCell(11, 8).value, null);
+  assert.equal(ws.getCell(11, 41).value, null);
+  // Item terjadwal tetap seperti sebelumnya
+  assert.equal(num(ws.getCell(5, 8).value), 4);
+  assert.equal(num(ws.getCell(5, 10).value), 1);
+  assert.equal(num(ws.getCell(5, 41).value), 1);
+  assert.equal(num(ws.getCell(15, 8).value), 22); // base_relay terjadwal walau tanpa kunjungan
+  // Footer sesudah 6 item + 2 bulanan
+  assert.equal(ws.getCell(21, 3).value, 'Prepare by:');
+});
+
+test('bulan tanpa pekerjaan sama sekali: semua item tampil, H s.d. Total kosong, bukan error', async () => {
+  const { items } = bacaEcs2(gridEcs2);
+  const semua = itemEcs2SemuaBulan(items, 1); // Februari: tidak ada yang terjadwal
+  assert.ok(semua.every((i) => !i.terjadwal && i.qtyBulan === 0));
+
+  const tpl = await muatTemplateEcs3(await templateMini());
+  const { itemRows, bulanan } = siapkanBarisEcs2(tpl, semua);
+  const plan = susunIsianEcs2([], itemRows, bulanan, new Set(tpl.kolomHari.keys()));
+  assert.equal(plan.sel.length, 0);
+  assert.equal(plan.rencanaTidakSama.length, 0);
+
+  const baca = async (buf) => { const w = new ExcelJS.Workbook(); await w.xlsx.load(buf); return w.worksheets[0]; };
+  const ws = await baca(await tulisEcs3(tpl, plan, { sertakanCompleted: true }));
+  // Semua 6 item + 2 bulanan tampil B-G/I, H dan tanggal/Total kosong semua
+  for (const r of [5, 7, 9, 11, 13, 15, 17, 19]) {
+    assert.equal(ws.getCell(r, 9).value, 'Scheduled');
+    assert.equal(ws.getCell(r, 8).value, null, `H baris ${r} harus kosong`);
+    for (let c = 10; c <= 41; c++) {
+      assert.equal(ws.getCell(r, c).value, null, `baris ${r} kolom ${c} harus kosong`);
+      assert.equal(ws.getCell(r + 1, c).value, null, `baris ${r + 1} kolom ${c} harus kosong`);
+    }
+  }
+  assert.equal(ws.getCell(5, 3).value, 'Station signal tower-2\nK0 Halim');
+  assert.equal(ws.getCell(17, 5).value, 'Maintenance bulanan');
+  assert.equal(ws.getCell(21, 3).value, 'Prepare by:');
 });
