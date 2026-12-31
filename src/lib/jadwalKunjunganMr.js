@@ -67,8 +67,42 @@ export const LOKASI_TETAP = [
   'K82 + 372 (entering Tunnel 4-1)',
   'K82 + 540 (exiting Tunnel 4-1)',
   'K83 + 834 relay station 5',
-  'CCTV Emergency Stairs K32, K34, K37',
 ];
+
+/**
+ * Daftar lokasi CCTV persis sheet Jadwal Perawatan CCTV contoh September
+ * 2026: [nama, kelompok perawatan]. Kelompok menentukan bulan 3M-nya
+ * (grup 0 Jan/Apr/Jul/Okt, 1 Feb/Mei/Agu/Nov, 2 Mar/Jun/Sep/Des),
+ * sama dengan pembagian wilayah triwulan.
+ */
+export const LOKASI_CCTV = [
+  ['Halim Station-4', 'Januari, April, Juli, Oktober'],
+  ['Crossway Bridge K4 - 2', 'Januari, April, Juli, Oktober'],
+  ['Emergency Stairs K7', 'Januari, April, Juli, Oktober'],
+  ['Emergency Stairs K10', 'Januari, April, Juli, Oktober'],
+  ['Emergency Stairs K13', 'Januari, April, Juli, Oktober'],
+  ['Emergency Stairs K16', 'Januari, April, Juli, Oktober'],
+  ['Emergency Stairs K19', 'Januari, April, Juli, Oktober'],
+  ['Emergency Stairs K22', 'Januari, April, Juli, Oktober'],
+  ['Emergency Stairs K25', 'Januari, April, Juli, Oktober'],
+  ['Emergency Stairs K28', 'Januari, April, Juli, Oktober'],
+  ['Emergency Stairs K32', 'Februari, Mei, Agustus, November'],
+  ['Emergency Stairs K34', 'Februari, Mei, Agustus, November'],
+  ['Emergency Stairs K37', 'Februari, Mei, Agustus, November'],
+  ['Karawang Station-4', 'Februari, Mei, Agustus, November'],
+  ['Crossway Bridge K53 - 2', 'Februari, Mei, Agustus, November'],
+  ['Inlet & Outlet Tunnel', 'Maret, Juni, September, Desember'],
+];
+
+/** Grup bulan perawatan CCTV lokasi itu (0/1/2) atau null bila bukan CCTV. */
+export function grupCctv(lokasi) {
+  const t = String(lokasi || '').trim().toLowerCase();
+  const cocok = LOKASI_CCTV.find(([nama]) => nama.toLowerCase() === t);
+  if (!cocok) return null;
+  if (cocok[1].startsWith('Januari')) return 0;
+  if (cocok[1].startsWith('Februari')) return 1;
+  return 2;
+}
 
 /** Km dari teks lokasi ("K63 + 174", "K63", "KM 63+174") atau null. */
 export function kmDariLokasi(teks) {
@@ -105,6 +139,13 @@ export function daftarLokasiMr(ecs2Items = []) {
     blokTerwakili.add(kat.blok);
     hasil.push({ nama, km: kmDariLokasi(nama), blok: kat.blok, sumber: 'tetap' });
   }
+  const namaAda = new Set(hasil.map((h) => h.nama.toLowerCase()));
+  for (const [nama, kelompok] of LOKASI_CCTV) {
+    if (namaAda.has(nama.toLowerCase())) continue;
+    namaAda.add(nama.toLowerCase());
+    blokTerwakili.add('intube');
+    hasil.push({ nama, km: kmDariLokasi(nama), blok: 'intube', sumber: 'cctv', kelompok });
+  }
   const dariEcs2 = new Map();
   for (const item of ecs2Items) {
     if (!item.blok || blokTerwakili.has(item.blok)) continue;
@@ -131,9 +172,19 @@ export function frekuensiEcs2Bulan(ecs2Items, bulan) {
 /** Kegiatan kolom E untuk satu lokasi. */
 export function kegiatanLokasi(lokasi, bulan, freqPerBlok) {
   const tags = ['1M'];
-  const blok = kategoriLokasi(lokasi)?.blok || null;
+  const grup = grupCctv(lokasi);
+  const blok = grup !== null ? 'intube' : (kategoriLokasi(lokasi)?.blok || null);
   const freq = blok ? freqPerBlok?.[blok] : null;
   const catatan = [];
+  if (grup !== null) {
+    // Lokasi CCTV: 3M mengikuti kelompok perawatan sheet CCTV-nya;
+    // 6M/1Y tetap dari item ECS2 blok in-tube bulan itu bila ada.
+    if (bulan % 3 === grup) tags.push('3M');
+    else catatan.push('di luar kelompok perawatan CCTV bulan ini, 3M tidak diisi');
+    if (freq?.has('6M')) tags.push('6M');
+    if (freq?.has('1Y')) tags.push('1Y');
+    return { kegiatan: tags.join(', '), tags, blok, catatan };
+  }
   if (freq?.has('3M')) {
     if (diWilayahTriwulan(lokasi, bulan)) tags.push('3M');
     else catatan.push(`di luar wilayah triwulan ${wilayahTriwulan(bulan).label}, 3M tidak diisi`);

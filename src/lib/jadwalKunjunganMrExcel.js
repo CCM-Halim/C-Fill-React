@@ -5,31 +5,14 @@
  * Sheet Shift BIPO diambil apa adanya dari workbook acuan jadwal shift
  * bulan tujuan (isi pola bulan itu), sheet shift lain dibuang.
  */
-import { BULAN_MR } from './jadwalKunjunganMr.js';
+import { BULAN_MR, LOKASI_CCTV } from './jadwalKunjunganMr.js';
 
 const HEADER = ['No', 'Hari & Tanggal', 'Jam', 'lokasi MR - ECS3', 'Kegiatan',
   'Detail Pekerjaan', 'PIC Checksheet', 'Temuan', 'Realisasi',
   'Status Kegiatan', 'Keterangan', '1M', '3M', '6M', '1Y', ''];
 const LEBAR = { A: 3.86, B: 27.71, C: 13.29, D: 81.43, E: 26.14, F: 20.43, G: 18, H: 96.43, I: 34.43, J: 16.14, K: 37.14, L: 22, M: 9.14, N: 9.14, O: 9.14, P: 9.14 };
 
-const CCTV = [
-  ['Halim Station-4', 'Januari, April, Juli, Oktober'],
-  ['Crossway Bridge K4 - 2', 'Januari, April, Juli, Oktober'],
-  ['Emergency Stairs K7', 'Januari, April, Juli, Oktober'],
-  ['Emergency Stairs K10', 'Januari, April, Juli, Oktober'],
-  ['Emergency Stairs K13', 'Januari, April, Juli, Oktober'],
-  ['Emergency Stairs K16', 'Januari, April, Juli, Oktober'],
-  ['Emergency Stairs K19', 'Januari, April, Juli, Oktober'],
-  ['Emergency Stairs K22', 'Januari, April, Juli, Oktober'],
-  ['Emergency Stairs K25', 'Januari, April, Juli, Oktober'],
-  ['Emergency Stairs K28', 'Januari, April, Juli, Oktober'],
-  ['Emergency Stairs K32', 'Februari, Mei, Agustus, November'],
-  ['Emergency Stairs K34', 'Februari, Mei, Agustus, November'],
-  ['Emergency Stairs K37', 'Februari, Mei, Agustus, November'],
-  ['Karawang Station-4', 'Februari, Mei, Agustus, November'],
-  ['Crossway Bridge K53 - 2', 'Februari, Mei, Agustus, November'],
-  ['Inlet & Outlet Tunnel', 'Maret, Juni, September, Desember'],
-];
+const CCTV = LOKASI_CCTV;
 
 const KODE = [
   ['M1', 'Monthly Maintenance'], ['QTransmisi', '3M Transmission'],
