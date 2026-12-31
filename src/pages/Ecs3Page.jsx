@@ -253,8 +253,9 @@ function HasilEcs3({ hasil, bulan, tahun }) {
     <div className="card" style={{ marginTop: 14 }}>
       <div className="card-title">ECS-3 {BULAN_ECS3[bulan]} {tahun} siap</div>
       <p style={{ marginBottom: 10 }}>
-        Item dari <strong>ECS2 {r.ecs2.tahun}</strong>: <strong>{r.ecs2.itemBulan}</strong> item terjadwal bulan ini
-        dari {r.ecs2.totalItem} item setahun. Jadwal Kunjungan MR terbaca <strong>{r.total}</strong> pekerjaan:
+        Item dari <strong>ECS2 {r.ecs2.tahun}</strong>: semua <strong>{r.ecs2.totalItem}</strong> item tampil,
+        {' '}<strong>{r.ecs2.itemBulan}</strong> di antaranya terjadwal bulan ini; yang tidak terjadwal tampil
+        dengan kolom H sampai Total kosong. Jadwal Kunjungan MR terbaca <strong>{r.total}</strong> pekerjaan:
         {' '}<strong>{r.selesai}</strong> Finish, <strong>{r.belum}</strong> Not Yet.
         {r.ecs2.rencanaTidakSama > 0 && (
           <> Ada <strong>{r.ecs2.rencanaTidakSama}</strong> item yang total Scheduled-nya tidak sama dengan rencana ECS2 bulan ini, lihat catatan di bawah.</>
