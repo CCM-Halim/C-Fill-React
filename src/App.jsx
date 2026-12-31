@@ -24,6 +24,7 @@ import LaporanBulananPage from './pages/LaporanBulananPage';
 import PermintaanKendaraanPage from './pages/PermintaanKendaraanPage';
 import KpiKertasKerjaPage from './pages/KpiKertasKerjaPage';
 import JadwalShiftPage from './pages/JadwalShiftPage';
+import JadwalKunjunganMrPage from './pages/JadwalKunjunganMrPage';
 import { isReportsEmail } from './config/access';
 
 function AppShell() {
@@ -74,6 +75,9 @@ function AppShell() {
           {isReportsEmail(user.email)
             ? <Route path="/jadwal-shift" element={<JadwalShiftPage />} />
             : <Route path="/jadwal-shift" element={<Navigate to="/" replace />} />}
+          {isReportsEmail(user.email)
+            ? <Route path="/jadwal-kunjungan-mr" element={<JadwalKunjunganMrPage />} />
+            : <Route path="/jadwal-kunjungan-mr" element={<Navigate to="/" replace />} />}
           {isForeman ? (
             <>
               <Route path="/verifikasi" element={<VerifikasiIndex />} />
