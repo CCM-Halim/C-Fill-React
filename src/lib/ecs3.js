@@ -235,6 +235,87 @@ export function susunIsian(pekerjaan, skema, hariTersedia) {
   return { sel: [...peta.values()], kunjungan, peringatan };
 }
 
+/**
+ * Susun angka isian ECS-3 berbasis ECS2.
+ *   itemRows = [{ item, row }] item ECS2 yang terjadwal bulan itu beserta
+ *              baris "Scheduled"-nya di ECS3 hasil pembangunan ulang.
+ *   bulanan  = { kunci: row } baris Maintenance bulanan dari template.
+ * Tag jadwal 3M/6M/1Y mengisi semua item ECS2 berfrekuensi sama di blok
+ * lokasi itu; 1M mengisi baris Maintenance bulanan. Item 2/3 Years (dan
+ * frekuensi tak dikenal) tampil di ECS3 tapi tidak terisi otomatis karena
+ * Jadwal Kunjungan MR tidak punya tag-nya.
+ * Return { sel, kunjungan, peringatan, rencanaTidakSama }.
+ * rencanaTidakSama = item yang total Scheduled dari jadwal != kuantitas
+ * rencana bulan itu di ECS2 (kolom H), untuk dicek user, tidak memblokir.
+ */
+export function susunIsianEcs2(pekerjaan, itemRows, bulanan, hariTersedia) {
+  const peta = new Map();
+  const kunjungan = {};
+  const peringatan = [];
+
+  const perBlokFreq = new Map(); // `${blok}|${freqKey}` -> [row]
+  for (const { item, row } of itemRows) {
+    if (!item.blok || !item.freqKey) continue;
+    const kunci = `${item.blok}|${item.freqKey}`;
+    if (!perBlokFreq.has(kunci)) perBlokFreq.set(kunci, []);
+    perBlokFreq.get(kunci).push(row);
+  }
+
+  for (const p of pekerjaan) {
+    if (!hariTersedia.has(p.hari)) {
+      peringatan.push({
+        jenis: 'hari',
+        baris: p.baris,
+        pesan: `Baris ${p.baris} ("${p.lokasi}"): template ECS-3 belum punya kolom tanggal ${p.hari}, tidak terisi. Tambahkan kolom tanggal ${p.hari} di file template.`,
+      });
+      continue;
+    }
+    const target = [];
+    if (p.tag.includes('1M')) {
+      if (p.bulanan && bulanan[p.bulanan]) target.push(bulanan[p.bulanan]);
+      else if (p.bulanan) {
+        peringatan.push({
+          jenis: 'bulanan-kosong',
+          baris: p.baris,
+          pesan: `Baris ${p.baris} ("${p.lokasi}", 1M): template ECS-3 tidak punya baris Maintenance bulanan untuk lokasi ini, tidak terisi.`,
+        });
+      }
+    }
+    for (const t of p.tag) {
+      const f = TAG_FREKUENSI[t];
+      if (!f) continue;
+      const rows = perBlokFreq.get(`${p.blok}|${f}`) || [];
+      if (rows.length === 0) {
+        peringatan.push({
+          jenis: 'ecs2-kosong',
+          baris: p.baris,
+          pesan: `Baris ${p.baris} ("${p.lokasi}", ${t}): tidak ada item ECS2 berfrekuensi ${t} yang terjadwal bulan ini di blok lokasi itu, jadi tidak ada baris ECS3 yang terisi untuk tag ini.`,
+        });
+      }
+      target.push(...rows);
+    }
+    if (target.length === 0) continue;
+    for (const row of target) {
+      const kunci = `${row}|${p.hari}`;
+      const sel = peta.get(kunci) || { row, hari: p.hari, jadwal: 0, selesai: 0 };
+      sel.jadwal += 1;
+      if (p.selesai) sel.selesai += 1;
+      peta.set(kunci, sel);
+    }
+    const k = kunjungan[p.kat] || (kunjungan[p.kat] = { jadwal: 0, selesai: 0 });
+    k.jadwal += 1;
+    if (p.selesai) k.selesai += 1;
+  }
+
+  const sel = [...peta.values()];
+  const total = totalPerBaris(sel);
+  const rencanaTidakSama = itemRows
+    .map(({ item, row }) => ({ item, row, totalScheduled: total.get(row)?.jadwal || 0, qtyBulan: item.qtyBulan }))
+    .filter((x) => x.totalScheduled !== x.qtyBulan);
+
+  return { sel, kunjungan, peringatan, rencanaTidakSama };
+}
+
 /** Total per baris dari hasil susunIsian: Map(row -> { jadwal, selesai }). */
 export function totalPerBaris(sel) {
   const total = new Map();
