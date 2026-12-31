@@ -108,3 +108,29 @@ test('workbook: rumus J/L-O, kolom P, sheet pendamping', async () => {
   assert.ok(ws.getColumn('P').width > 0);
   assert.equal(ws.getCell('P3').value, null);
 });
+
+test('lokasi CCTV dari sheet contoh masuk daftar, kelompok menentukan 3M', () => {
+  const daftar = daftarLokasiMr(ecs2);
+  const nama = daftar.map((d) => d.nama);
+  assert.equal(new Set(nama.map((n) => n.toLowerCase())).size, nama.length);
+  assert.ok(!nama.includes('CCTV Emergency Stairs K32, K34, K37'));
+  for (const n of ['Halim Station-4', 'Crossway Bridge K4 - 2', 'Emergency Stairs K7',
+    'Emergency Stairs K28', 'Emergency Stairs K32', 'Emergency Stairs K37',
+    'Karawang Station-4', 'Crossway Bridge K53 - 2', 'Inlet & Outlet Tunnel']) {
+    assert.ok(nama.includes(n), n);
+  }
+  assert.equal(daftar.filter((d) => d.sumber === 'cctv').length, 16);
+  assert.equal(nama.length, 62);
+  // Kelompok Jan/Apr/Jul/Okt: 3M di Januari, tidak di Februari.
+  assert.equal(kegiatanLokasi('Emergency Stairs K7', 0, {}).kegiatan, '1M, 3M');
+  assert.equal(kegiatanLokasi('Emergency Stairs K7', 1, {}).kegiatan, '1M');
+  // Kelompok Feb/Mei/Agu/Nov dan Mar/Jun/Sep/Des.
+  assert.equal(kegiatanLokasi('Karawang Station-4', 1, {}).kegiatan, '1M, 3M');
+  assert.equal(kegiatanLokasi('Inlet & Outlet Tunnel', 2, {}).kegiatan, '1M, 3M');
+  assert.equal(kegiatanLokasi('Inlet & Outlet Tunnel', 0, {}).kegiatan, '1M');
+  // 6M/1Y CCTV dari ECS2 blok in-tube bulan itu.
+  const freq = frekuensiEcs2Bulan([
+    { blok: 'intube', freqKey: '6M', location: 'In-tube interval - 43', months: [43, 0, 0, 0, 0, 0, 43, 0, 0, 0, 0, 0] },
+  ], 0);
+  assert.equal(kegiatanLokasi('Halim Station-4', 0, freq).kegiatan, '1M, 3M, 6M');
+});
