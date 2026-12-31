@@ -1,17 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../components/AuthContext';
 import { useToast } from '../components/Toast';
 import { isReportsEmail } from '../config/access';
 import { BULAN_ECS3 } from '../lib/ecs3';
-import { buatEcs3, ECS3_TEMPLATE_FILE_ID } from '../lib/ecs3Service';
+import { buatEcs3, daftarEcs2, simpanEcs2, hapusEcs2, ECS3_TEMPLATE_FILE_ID } from '../lib/ecs3Service';
 
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /**
- * ECS-3 otomatis (khusus admin): membaca "Jadwal Kunjungan MR" bulan yang dipilih
- * (file yang sama dengan Dashboard) lalu mengisi template ECS-3.
- * Aturan pengisian ada di lib/ecs3.js.
+ * ECS-3 otomatis (khusus Reports).
+ * ECS2 = rencana pekerjaan tahunan, diupload sekali per tahun sebagai acuan.
+ * ECS3 = rencana + realisasi bulanan: daftar item kolom C-H diturunkan dari
+ * ECS2 tahun itu (hanya item yang terjadwal bulan tersebut), angka
+ * Scheduled/Completed per tanggal dari Jadwal Kunjungan MR, baris
+ * Maintenance bulanan dipertahankan dari template master.
  */
 export default function Ecs3Page() {
   const { user } = useAuth();
@@ -21,18 +24,71 @@ export default function Ecs3Page() {
   const [tahun, setTahun] = useState(now.getFullYear());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [hasil, setHasil] = useState(null); // { nama, ringkasan, url }
+  const [hasil, setHasil] = useState(null);
   const urlRef = useRef([]);
-  const fileRef = useRef(null);
   const [fileTemplate, setFileTemplate] = useState(null);
 
-  // Bebaskan memori file hasil saat halaman ditutup / hasil diganti.
+  const [acuan, setAcuan] = useState(null); // { sumber, daftar, catatan }
+  const [acuanError, setAcuanError] = useState(null);
+  const [tahunUpload, setTahunUpload] = useState(now.getFullYear());
+  const [fileEcs2, setFileEcs2] = useState(null);
+  const [busyAcuan, setBusyAcuan] = useState(false);
+  const fileEcs2Ref = useRef(null);
+
   useEffect(() => () => { urlRef.current.forEach((u) => URL.revokeObjectURL(u)); }, []);
+
+  const muatAcuan = useCallback(async () => {
+    try {
+      setAcuan(await daftarEcs2());
+      setAcuanError(null);
+    } catch (e) {
+      setAcuanError(e.message || String(e));
+    }
+  }, []);
+  useEffect(() => { if (isReportsEmail(user?.email)) muatAcuan(); }, [user?.email, muatAcuan]);
 
   if (!isReportsEmail(user?.email)) return <Navigate to="/" replace />;
 
   const butuhFile = !ECS3_TEMPLATE_FILE_ID;
-  const tahunList = [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];
+  const tahunTersedia = acuan?.daftar?.map((d) => d.tahun) || [];
+  const tahunList = [...new Set([
+    now.getFullYear() - 2, now.getFullYear() - 1, now.getFullYear(),
+    now.getFullYear() + 1, now.getFullYear() + 2, ...tahunTersedia,
+  ])].sort((a, b) => a - b);
+  const acuanTahunIni = tahunTersedia.includes(tahun);
+
+  async function uploadEcs2() {
+    if (!fileEcs2) return;
+    setBusyAcuan(true); setAcuanError(null);
+    try {
+      const r = await simpanEcs2(tahunUpload, fileEcs2);
+      showToast(`ECS2 ${r.tahun} tersimpan (${r.sumber === 'drive' ? 'Drive' : 'lokal'}): ${r.totalItem} item, ${r.terjadwal} terjadwal dalam setahun`);
+      setFileEcs2(null);
+      if (fileEcs2Ref.current) fileEcs2Ref.current.value = '';
+      setTahun(tahunUpload);
+      await muatAcuan();
+    } catch (e) {
+      setAcuanError(e.message || String(e));
+      showToast('Gagal menyimpan ECS2', true);
+    } finally {
+      setBusyAcuan(false);
+    }
+  }
+
+  async function hapusAcuan(t) {
+    if (!window.confirm(`Hapus acuan ECS2 tahun ${t}? ECS3 bulan-bulan ${t} tidak bisa digenerate sampai ECS2 ${t} diupload lagi.`)) return;
+    setBusyAcuan(true); setAcuanError(null);
+    try {
+      await hapusEcs2(t);
+      showToast(`Acuan ECS2 ${t} dihapus`);
+      await muatAcuan();
+    } catch (e) {
+      setAcuanError(e.message || String(e));
+      showToast('Gagal menghapus acuan ECS2', true);
+    } finally {
+      setBusyAcuan(false);
+    }
+  }
 
   async function susun() {
     setBusy(true); setError(null); setHasil(null);
@@ -56,10 +112,84 @@ export default function Ecs3Page() {
   return (
     <section>
       <div className="card">
+        <div className="card-title">Acuan ECS2 per Tahun</div>
+        <div className="muted" style={{ marginBottom: 14 }}>
+          ECS2 adalah rencana pekerjaan tahunan. Upload sekali untuk tiap tahun: ECS2 2027 menjadi acuan
+          item ECS3 bulan-bulan 2027, ECS2 2028 untuk 2028, dan seterusnya. Item tambahan di ECS2 tahun
+          itu otomatis ikut ke ECS3, hanya item yang terjadwal pada bulan tersebut yang tampil.
+          {acuan?.sumber === 'drive' && ' Acuan tersimpan di Drive (subfolder ECS2 di folder template ECS3), jadi dipakai semua bulan dan akun Reports.'}
+          {acuan?.catatan && ` ${acuan.catatan}`}
+        </div>
+
+        {acuanError && (
+          <div className="muted" role="alert" style={{ marginBottom: 12, color: '#B4302F', whiteSpace: 'pre-wrap' }}>{acuanError}</div>
+        )}
+
+        {acuan && acuan.daftar.length > 0 ? (
+          <div style={{ overflowX: 'auto', marginBottom: 14 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: 'var(--ink-soft)' }}>
+                  <th style={{ padding: '6px 8px 6px 0' }}>Tahun acuan</th>
+                  <th style={{ padding: '6px 8px' }}>File</th>
+                  <th style={{ padding: '6px 8px' }}>Terakhir diubah</th>
+                  <th style={{ padding: '6px 0 6px 8px', textAlign: 'right' }} />
+                </tr>
+              </thead>
+              <tbody>
+                {acuan.daftar.map((d) => (
+                  <tr key={d.tahun} style={{ borderTop: '1px solid var(--border-soft)' }}>
+                    <td style={{ padding: '6px 8px 6px 0' }}><strong>ECS2 {d.tahun}</strong></td>
+                    <td style={{ padding: '6px 8px' }}>{d.nama}</td>
+                    <td style={{ padding: '6px 8px' }}>{d.diperbarui ? new Date(d.diperbarui).toLocaleString('id-ID') : '-'}</td>
+                    <td style={{ padding: '6px 0 6px 8px', textAlign: 'right' }}>
+                      <button type="button" className="btn btn-secondary" disabled={busyAcuan} onClick={() => hapusAcuan(d.tahun)}>
+                        Hapus
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="muted" style={{ marginBottom: 14 }}>
+            {acuan ? 'Belum ada acuan ECS2 yang tersimpan. Upload ECS2 tahun berjalan dulu di bawah ini.' : 'Memuat daftar acuan ECS2...'}
+          </p>
+        )}
+
+        <div className="field-grid">
+          <div className="field">
+            <label htmlFor="ecs2-tahun">Tahun ECS2</label>
+            <select id="ecs2-tahun" className="input" value={tahunUpload} onChange={(e) => setTahunUpload(Number(e.target.value))} disabled={busyAcuan}>
+              {tahunList.map((t) => <option key={t} value={t}>{t}{tahunTersedia.includes(t) ? ' (sudah ada, akan diganti)' : ''}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="ecs2-file">File ECS2 (.xlsx)</label>
+            <input
+              id="ecs2-file"
+              ref={fileEcs2Ref}
+              type="file"
+              accept=".xlsx"
+              className="input"
+              disabled={busyAcuan}
+              onChange={(e) => setFileEcs2(e.target.files?.[0] || null)}
+            />
+          </div>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={uploadEcs2} disabled={busyAcuan || !fileEcs2}>
+          {busyAcuan ? 'Menyimpan...' : `Simpan ECS2 ${tahunUpload} sebagai acuan`}
+        </button>
+      </div>
+
+      <div className="card" style={{ marginTop: 14 }}>
         <div className="card-title">ECS-3 Otomatis</div>
         <div className="muted" style={{ marginBottom: 14 }}>
-          Mengisi ECS-3 dari sheet Jadwal Kunjungan MR bulan yang dipilih. Scheduled dihitung dari semua
-          pekerjaan bertag periode, Completed hanya yang Status Kegiatan-nya Finish. Tersedia dua versi:
+          Daftar item ECS3 (kolom C-H) dibuat dari ECS2 tahun yang dipilih, hanya item yang terjadwal
+          bulan itu, termasuk item 2 Years dan 3 Years pada bulan terjadwalnya. Baris Maintenance
+          bulanan tetap dari template master. Scheduled dihitung dari semua pekerjaan bertag periode
+          di Jadwal Kunjungan MR, Completed hanya yang Status Kegiatan-nya Finish. Tersedia dua versi:
           Completed (lengkap) dan Prepared (hanya Scheduled).
         </div>
         <div className="field-grid">
@@ -77,11 +207,16 @@ export default function Ecs3Page() {
           </div>
         </div>
 
+        {acuan && !acuanTahunIni && (
+          <p className="muted" role="alert" style={{ marginBottom: 14, color: '#B4302F' }}>
+            Acuan ECS2 tahun {tahun} belum ada. Upload dulu ECS2 {tahun} di menu di atas, baru ECS3 {BULAN_ECS3[bulan]} {tahun} bisa digenerate.
+          </p>
+        )}
+
         <div className="field" style={{ marginBottom: 14 }}>
           <label htmlFor="ecs3-template">{butuhFile ? 'File template ECS-3 (.xlsx)' : 'Template lain (opsional)'}</label>
           <input
             id="ecs3-template"
-            ref={fileRef}
             type="file"
             accept=".xlsx"
             className="input"
@@ -90,12 +225,12 @@ export default function Ecs3Page() {
           />
           <span className="muted">
             {butuhFile
-              ? 'VITE_ECS3_TEMPLATE_FILE_ID belum diatur, jadi pilih file master ECS-3 dari perangkat.'
-              : 'Kosongkan untuk memakai template master di Drive.'}
+              ? 'VITE_ECS3_TEMPLATE_FILE_ID belum diatur, jadi pilih file master ECS-3 dari perangkat. Template hanya menentukan format kolom I ke kanan, header, tanda tangan, dan baris Maintenance bulanan.'
+              : 'Kosongkan untuk memakai template master di Drive. Template hanya menentukan format kolom I ke kanan, header, tanda tangan, dan baris Maintenance bulanan; daftar itemnya dari ECS2.'}
           </span>
         </div>
 
-        <button type="button" className="btn btn-primary" onClick={susun} disabled={busy || (butuhFile && !fileTemplate)}>
+        <button type="button" className="btn btn-primary" onClick={susun} disabled={busy || (butuhFile && !fileTemplate) || (acuan && !acuanTahunIni)}>
           {busy ? 'Menyusun...' : 'Susun ECS-3'}
         </button>
       </div>
@@ -118,7 +253,12 @@ function HasilEcs3({ hasil, bulan, tahun }) {
     <div className="card" style={{ marginTop: 14 }}>
       <div className="card-title">ECS-3 {BULAN_ECS3[bulan]} {tahun} siap</div>
       <p style={{ marginBottom: 10 }}>
-        <strong>{r.total}</strong> pekerjaan terbaca: <strong>{r.selesai}</strong> Finish, <strong>{r.belum}</strong> Not Yet.
+        Item dari <strong>ECS2 {r.ecs2.tahun}</strong>: <strong>{r.ecs2.itemBulan}</strong> item terjadwal bulan ini
+        dari {r.ecs2.totalItem} item setahun. Jadwal Kunjungan MR terbaca <strong>{r.total}</strong> pekerjaan:
+        {' '}<strong>{r.selesai}</strong> Finish, <strong>{r.belum}</strong> Not Yet.
+        {r.ecs2.rencanaTidakSama > 0 && (
+          <> Ada <strong>{r.ecs2.rencanaTidakSama}</strong> item yang total Scheduled-nya tidak sama dengan rencana ECS2 bulan ini, lihat catatan di bawah.</>
+        )}
       </p>
 
       <div style={{ overflowX: 'auto', marginBottom: 12 }}>
