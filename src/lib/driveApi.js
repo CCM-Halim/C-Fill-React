@@ -891,3 +891,61 @@ export async function downloadFileArrayBuffer(fileId) {
   }
   throw lastError;
 }
+
+/**
+ * Cari folder berdasarkan nama persis di SELURUH Drive yang bisa diakses akun
+ * ini, termasuk folder yang DIBAGIKAN ke akun ini (sharedWithMe). Ini kunci
+ * data bersama Reports: akun yang hanya dibagikan folder bersamanya (bukan
+ * folder induknya) tetap bisa menemukannya dari nama khasnya.
+ */
+export async function cariFolderByExactNameGlobal(name) {
+  const q = encodeURIComponent(
+    `name = '${name.replace(/'/g, "\\'")}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
+  );
+  const list = await driveFetch(
+    `/files?q=${q}&fields=files(id,name,parents,createdTime,modifiedTime,shared,capabilities(canShare,canEdit))&corpora=allDrives&orderBy=createdTime`
+  );
+  return list.files || [];
+}
+
+/** Buat folder baru; parentId kosong = root Drive akun ini. */
+export async function buatFolder(name, parentId) {
+  const body = { name, mimeType: 'application/vnd.google-apps.folder' };
+  if (parentId) body.parents = [parentId];
+  return driveFetch('/files?fields=id,name,parents', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Daftar izin berbagi sebuah file/folder (email + role). */
+export async function daftarPermissions(fileId) {
+  const data = await driveFetch(
+    `/files/${fileId}/permissions?fields=permissions(id,type,role,emailAddress,displayName)`
+  );
+  return data.permissions || [];
+}
+
+/**
+ * Beri akses Editor ke satu email (tanpa email notifikasi). Dipakai untuk
+ * membagikan folder data bersama Reports ke akun Reports lain secara
+ * otomatis. Melempar error bila akun ini tidak boleh berbagi (bukan pemilik
+ * dan tidak diizinkan) — pemanggil menampilkan instruksi share manual.
+ */
+export async function beriAksesEditor(fileId, email) {
+  const token = await getValidAccessToken();
+  const res = await fetch(
+    `${DRIVE_BASE}/files/${fileId}/permissions?sendNotificationEmail=false&${DRIVE_SUPPORT_PARAMS}`,
+    {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'user', role: 'writer', emailAddress: email }),
+    }
+  );
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error('Gagal membagikan ke ' + email + ' (' + res.status + '): ' + body);
+  }
+  return res.json();
+}

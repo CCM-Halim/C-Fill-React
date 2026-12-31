@@ -6,6 +6,7 @@
  * Dashboard/Laporan Bulanan (cfillService.getAllLogGangguan).
  */
 import { ambilEcs2 } from './ecs3Service';
+import { catatLogReports } from './dataBersamaService';
 import { bacaEcs2Buffer } from './ecs2Excel';
 import { ambilAcuanShift } from './jadwalShiftService';
 import { bacaAcuanShift } from './jadwalShiftExcel';
@@ -80,6 +81,8 @@ export async function buatJadwalKunjunganMr({ bulan, tahun, masukan, konteks }) 
   });
   if (!baris.length) throw new Error('Belum ada baris jadwal. Susun dulu tanggal, jam, dan lokasinya.');
   const buffer = await tulisJadwalMr({ bulan, tahun, baris, shiftBuffer: konteks.shiftBuffer });
+  await catatLogReports('Jadwal Kunjungan MR', `Generate Jadwal Kunjungan MR ${BULAN_MR[bulan]} ${tahun}`,
+    `${namaFileJadwalMr(bulan, tahun)}: ${baris.length} baris kunjungan`);
   return {
     berkas: { buffer, nama: namaFileJadwalMr(bulan, tahun) },
     baris, ringkasan,

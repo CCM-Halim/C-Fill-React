@@ -12,6 +12,7 @@ import { listFilesInFolder, getOrCreateSubfolder, findFileByExactName, uploadFil
 import { cariSpreadsheetJadwalBulan } from './cfillService';
 import { resolveTabName, readRawRange } from './sheetsApi';
 import { ambilTemplateEcs3 as unduhBerkasDrive } from './ecs3Service';
+import { catatLogReports } from './dataBersamaService';
 import { pilihFolderTahunEcs3 } from './ecs3';
 import { bacaKunjungan, namaFileQuality, pilihSumberQuality, KUARTAL } from './qualityReports';
 
@@ -109,5 +110,6 @@ export async function simpanQualityKeDrive(tahun, buffer) {
     const baru = await uploadFileToFolder(folder.id, file, 'Quality Reports otomatis dari C-Fill');
     link = baru.webViewLink || `https://drive.google.com/file/d/${baru.id}/view`;
   }
+  await catatLogReports('Quality Reports', diganti ? `Simpan Quality Reports ${tahun} ke Drive (diganti)` : `Simpan Quality Reports ${tahun} ke Drive`, nama);
   return { nama, folderTahun: folder.name, folderLink: `https://drive.google.com/drive/folders/${folder.id}`, folderBaru, diganti, link };
 }

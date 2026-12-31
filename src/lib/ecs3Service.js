@@ -19,23 +19,17 @@ import { getValidAccessToken } from './googleAuth';
 import { fetchUlang } from './fetchUlang';
 import { cariSpreadsheetJadwalBulan } from './cfillService';
 import { resolveTabName, readRawRange } from './sheetsApi';
-import {
-  getFileMeta, listFilesInFolder, getOrCreateSubfolder, findFileByExactName,
-  uploadFileToFolder, replaceFileContent, trashFile, downloadFileArrayBuffer,
-} from './driveApi';
+import { dataBersama, catatLogReports, ECS3_TEMPLATE_FILE_ID } from './dataBersamaService';
 import { bacaPekerjaan, susunIsianEcs2, namaFileEcs3, KATEGORI_LABEL, BULAN_ECS3 } from './ecs3';
 import { itemEcs2SemuaBulan, namaFileEcs2, tahunDariNamaEcs2 } from './ecs2';
 import { bacaEcs2Buffer } from './ecs2Excel';
-import { daftarEcs2Lokal, simpanEcs2Lokal, ambilEcs2Lokal, hapusEcs2Lokal } from './ecs2Store';
 import { muatTemplateEcs3, siapkanBarisEcs2, tulisEcs3 } from './ecs3Excel';
 
-export const ECS3_TEMPLATE_FILE_ID = import.meta.env.VITE_ECS3_TEMPLATE_FILE_ID || '';
+export { ECS3_TEMPLATE_FILE_ID };
 
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MIME_GSHEET = 'application/vnd.google-apps.spreadsheet';
-const MIME_FOLDER = 'application/vnd.google-apps.folder';
 const TAB_JADWAL = ['Jadwal Kunjungan MR', 'Jadwal Kunjungan MR New', 'jadwal kunjungan MR New'];
-const SUBFOLDER_ECS2 = 'ECS2';
 
 /** Unduh file template dari Drive sebagai ArrayBuffer (Google Sheets diekspor ke .xlsx). */
 export async function ambilTemplateEcs3(fileId = ECS3_TEMPLATE_FILE_ID) {
@@ -64,68 +58,37 @@ export async function bacaJadwalEcs3(bulan, tahun) {
 }
 
 // ---------------------------------------------------------------- ECS2 store
+// Acuan ECS2 tersimpan di Drive bersama Reports (dataBersamaService), bukan
+// lagi hanya subfolder di folder induk template — akun Reports yang hanya
+// dibagikan file template tetap bisa melihatnya. IndexedDB hanya cadangan
+// lokal berlabel jelas; data lokal/folder lama terdeteksi untuk migrasi.
 
-let folderEcs2Cache; // undefined = belum dicoba, null = tidak bisa, string = folder id
-
-/**
- * Folder Drive untuk acuan ECS2: subfolder "ECS2" di folder yang sama
- * dengan template ECS3 master. Return folder id, atau null bila template
- * tidak di Drive / folder induknya tidak terlihat oleh akun ini.
- * `buat` = true membuat subfoldernya bila belum ada (saat upload).
- */
-async function folderEcs2Drive({ buat = false } = {}) {
-  if (!ECS3_TEMPLATE_FILE_ID) return null;
-  if (folderEcs2Cache !== undefined && folderEcs2Cache !== null) return folderEcs2Cache;
-  try {
-    const meta = await getFileMeta(ECS3_TEMPLATE_FILE_ID);
-    const induk = meta?.parents?.[0];
-    if (!induk) { folderEcs2Cache = null; return null; }
-    if (buat) {
-      folderEcs2Cache = await getOrCreateSubfolder(induk, SUBFOLDER_ECS2);
-      return folderEcs2Cache;
-    }
-    const isi = await listFilesInFolder(induk);
-    const sub = isi.find((f) => f.name === SUBFOLDER_ECS2 && f.mimeType === MIME_FOLDER);
-    folderEcs2Cache = sub?.id || null;
-    return folderEcs2Cache;
-  } catch {
-    folderEcs2Cache = null;
-    return null;
-  }
-}
-
-async function daftarEcs2Drive() {
-  const folderId = await folderEcs2Drive();
-  if (!folderId) return null;
-  const isi = await listFilesInFolder(folderId);
-  return isi
-    .map((f) => ({ tahun: tahunDariNamaEcs2(f.name), nama: f.name, diperbarui: f.modifiedTime || null, id: f.id }))
-    .filter((f) => f.tahun)
-    .sort((a, b) => a.tahun - b.tahun);
-}
+const kunciEcs2DariNama = (nama) => {
+  const t = tahunDariNamaEcs2(nama);
+  return t ? String(t) : null;
+};
 
 /**
- * Daftar acuan ECS2 yang sudah ada.
- * Return { sumber: 'drive'|'lokal', daftar: [{ tahun, nama, diperbarui }], catatan }
+ * Daftar acuan ECS2 gabungan Drive bersama + folder lama + lokal.
+ * Return { sumber, daftar: [{tahun,nama,diperbarui,sumber,belumBersama}],
+ *          belumBersama, akses, catatan }
  */
 export async function daftarEcs2() {
-  try {
-    const drive = await daftarEcs2Drive();
-    if (drive) return { sumber: 'drive', daftar: drive, catatan: null };
-  } catch { /* jatuh ke lokal di bawah */ }
-  const lokal = await daftarEcs2Lokal().catch(() => []);
-  return {
-    sumber: 'lokal',
-    daftar: lokal,
-    catatan: ECS3_TEMPLATE_FILE_ID
-      ? 'Folder Drive untuk ECS2 belum bisa diakses akun ini, acuan disimpan lokal di browser ini saja.'
-      : 'Template ECS3 tidak diambil dari Drive, acuan ECS2 disimpan lokal di browser ini saja dan tidak ikut ke perangkat/akun lain.',
-  };
+  const r = await dataBersama.daftarAcuan('ecs2', kunciEcs2DariNama);
+  const daftar = r.daftar.map((d) => ({ ...d, tahun: Number(d.kunci) }));
+  return { ...r, daftar, belumBersama: daftar.filter((d) => d.belumBersama) };
+}
+
+/** Pindahkan ECS2+Shift lokal/folder lama ke Drive bersama (sekali klik). */
+export async function pindahkanAcuanKeBersama() {
+  const { kunciShiftDariNama } = await import('./jadwalShiftService');
+  return dataBersama.migrasiKeBersama({ ecs2: kunciEcs2DariNama, shift: kunciShiftDariNama });
 }
 
 /**
  * Simpan/ganti acuan ECS2 satu tahun dari file pilihan user.
- * File divalidasi dulu sebagai ECS2 yang dikenali. Return ringkasan parse.
+ * File divalidasi dulu sebagai ECS2 yang dikenali. Return ringkasan parse
+ * + sumber ('bersama'|'lokal') + peringatan besar bila hanya lokal.
  */
 export async function simpanEcs2(tahun, file) {
   const buffer = await file.arrayBuffer();
@@ -135,33 +98,29 @@ export async function simpanEcs2(tahun, file) {
     throw new Error(`File ECS2 ${tahun} terbaca (${items.length} item), tapi tidak ada item yang terjadwal di bulan mana pun. Periksa kolom kuantitas bulannya.`);
   }
   const nama = namaFileEcs2(tahun);
-  const folderId = await folderEcs2Drive({ buat: true }).catch(() => null);
-  if (folderId) {
-    const berkas = new File([buffer], nama, { type: MIME_XLSX });
-    const ada = await findFileByExactName(folderId, nama);
-    if (ada) await replaceFileContent(ada.id, berkas);
-    else await uploadFileToFolder(folderId, berkas, `Acuan ECS2 tahun ${tahun} untuk generate ECS3 (diupload dari C-Fill)`);
-    return { sumber: 'drive', tahun, nama, totalItem: items.length, terjadwal, namaSheet };
-  }
-  await simpanEcs2Lokal(tahun, nama, buffer);
-  return { sumber: 'lokal', tahun, nama, totalItem: items.length, terjadwal, namaSheet };
+  const r = await dataBersama.simpanAcuan('ecs2', String(tahun), nama, buffer, {
+    fitur: 'ECS-3', aksi: `Upload acuan ECS2 ${tahun}`,
+    detail: `${nama}: ${items.length} item, ${terjadwal} terjadwal`,
+  });
+  return {
+    sumber: r.sumber === 'bersama' ? 'drive' : 'lokal', sumberDetail: r.sumber,
+    peringatan: r.peringatan, akses: r.akses,
+    tahun, nama, totalItem: items.length, terjadwal, namaSheet,
+  };
 }
 
 /** Hapus acuan ECS2 satu tahun (Drive: ke Trash, bisa dipulihkan ~30 hari). */
 export async function hapusEcs2(tahun) {
-  const drive = await daftarEcs2Drive().catch(() => null);
-  const target = drive?.find((f) => f.tahun === tahun);
-  if (target) { await trashFile(target.id); return { sumber: 'drive' }; }
-  await hapusEcs2Lokal(tahun);
-  return { sumber: 'lokal' };
+  const r = await dataBersama.hapusAcuan('ecs2', String(tahun), namaFileEcs2(tahun), {
+    fitur: 'ECS-3', aksi: `Hapus acuan ECS2 ${tahun}`, detail: namaFileEcs2(tahun),
+  });
+  return { sumber: r.sumber === 'bersama' ? 'drive' : r.sumber };
 }
 
-/** Buffer acuan ECS2 tahun itu (Drive dulu, lalu lokal), atau null. */
+/** Buffer acuan ECS2 tahun itu (Drive bersama, folder lama, lalu lokal). */
 export async function ambilEcs2(tahun) {
-  const drive = await daftarEcs2Drive().catch(() => null);
-  const target = drive?.find((f) => f.tahun === tahun);
-  if (target) return downloadFileArrayBuffer(target.id);
-  return ambilEcs2Lokal(tahun).catch(() => null);
+  const r = await dataBersama.ambilAcuan('ecs2', String(tahun), namaFileEcs2(tahun));
+  return r.buffer;
 }
 
 // ---------------------------------------------------------------- generate
@@ -235,6 +194,9 @@ export async function buatEcs3({ bulan, tahun, templateBuffer = null, ecs2Buffer
     });
   }
 
+  await catatLogReports('ECS-3', `Generate ECS3 ${BULAN_ECS3[bulan]} ${tahun}`,
+    `${namaFileEcs3(bulan, tahun, 'prepared')} + ${namaFileEcs3(bulan, tahun, 'completed')}; ` +
+    `${itemTerjadwal}/${items.length} item ECS2 terjadwal bulan ini, ${pekerjaan.length} pekerjaan jadwal MR`);
   return {
     berkas: {
       prepared: { buffer: prepared, nama: namaFileEcs3(bulan, tahun, 'prepared') },

@@ -8,6 +8,7 @@
  */
 import { listFilesInFolder, findFileByExactName, uploadFileToFolder, replaceFileContent, downloadFileArrayBuffer } from './driveApi';
 import { ekstrakItemTeksPdf } from './pdfTeks';
+import { catatLogReports } from './dataBersamaService';
 import { cariSpreadsheetJadwalBulan, getAllLogGangguan } from './cfillService';
 import { resolveTabName, readRawRange } from './sheetsApi';
 import { parseJadwalItems } from './jadwalProgress';
@@ -148,10 +149,14 @@ export async function muatDataLaporan(bulanIdx, tahun, onStatus = () => {}) {
 export async function simpanLaporanKeDrive(nama, blob, keterangan = 'Laporan Bulanan otomatis dari C-Fill') {
   const file = new File([blob], nama, { type: MIME_DOCX });
   const ada = await findFileByExactName(LAPORAN_FOLDER_ID, nama);
+  let hasil;
   if (ada) {
     await replaceFileContent(ada.id, file);
-    return { diganti: true, link: `https://drive.google.com/file/d/${ada.id}/view` };
+    hasil = { diganti: true, link: `https://drive.google.com/file/d/${ada.id}/view` };
+  } else {
+    const baru = await uploadFileToFolder(LAPORAN_FOLDER_ID, file, keterangan);
+    hasil = { diganti: false, link: baru.webViewLink || `https://drive.google.com/file/d/${baru.id}/view` };
   }
-  const baru = await uploadFileToFolder(LAPORAN_FOLDER_ID, file, keterangan);
-  return { diganti: false, link: baru.webViewLink || `https://drive.google.com/file/d/${baru.id}/view` };
+  await catatLogReports('Laporan Bulanan', hasil.diganti ? 'Simpan laporan ke Drive (diganti)' : 'Simpan laporan ke Drive', nama);
+  return hasil;
 }
