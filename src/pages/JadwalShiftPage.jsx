@@ -9,6 +9,7 @@ import {
   infoAcuanUntuk, buatJadwalShift, periodeSebelumnya,
 } from '../lib/jadwalShiftService';
 import StatusDataBersama from '../components/StatusDataBersama';
+import PilihTanggal from '../components/PilihTanggal';
 
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -196,9 +197,10 @@ export default function JadwalShiftPage() {
         </ul>
         <div className="field-grid">
           <div className="field">
-            <label htmlFor="libur-baru">Tambah tanggal libur (1-{jumlahHari(bulan, tahun)})</label>
-            <input id="libur-baru" type="number" min="1" max={jumlahHari(bulan, tahun)} className="input"
-              value={liburBaru} onChange={(e) => setLiburBaru(e.target.value)} disabled={busy} />
+            <label htmlFor="libur-baru">Tambah tanggal libur</label>
+            <PilihTanggal id="libur-baru" bulan={bulan} tahun={tahun} hari={liburBaru ? Number(liburBaru) : null}
+              disabled={busy} label="Tanggal libur tambahan"
+              onChange={(hari) => setLiburBaru(String(hari))} />
           </div>
           <div className="field">
             <label>&nbsp;</label>
@@ -227,8 +229,9 @@ export default function JadwalShiftPage() {
         <div className="field-grid">
           <div className="field"><label>Personil</label>{selNama(reqBaru.nama, (v) => setReqBaru({ ...reqBaru, nama: v }))}</div>
           <div className="field"><label>Tanggal</label>
-            <input type="number" min="1" max={jumlahHari(bulan, tahun)} className="input" value={reqBaru.hari}
-              onChange={(e) => setReqBaru({ ...reqBaru, hari: Number(e.target.value) })} disabled={busy} /></div>
+            <PilihTanggal bulan={bulan} tahun={tahun} hari={reqBaru.hari} disabled={busy}
+              label="Tanggal request libur"
+              onChange={(hari) => setReqBaru({ ...reqBaru, hari })} /></div>
           <div className="field"><label>Jenis</label>
             <select className="input" value={reqBaru.kode} onChange={(e) => setReqBaru({ ...reqBaru, kode: e.target.value })} disabled={busy}>
               <option value="L">Libur (L)</option><option value="C">Cuti (C)</option>
@@ -256,8 +259,9 @@ export default function JadwalShiftPage() {
         <div className="field-grid">
           <div className="field"><label>Personil</label>{selNama(adjBaru.nama, (v) => setAdjBaru({ ...adjBaru, nama: v }))}</div>
           <div className="field"><label>Tanggal</label>
-            <input type="number" min="1" max={jumlahHari(bulan, tahun)} className="input" value={adjBaru.hari}
-              onChange={(e) => setAdjBaru({ ...adjBaru, hari: Number(e.target.value) })} disabled={busy} /></div>
+            <PilihTanggal bulan={bulan} tahun={tahun} hari={adjBaru.hari} disabled={busy}
+              label="Tanggal penyesuaian klasemen"
+              onChange={(hari) => setAdjBaru({ ...adjBaru, hari })} /></div>
           <div className="field"><label>Jenis</label>
             <select className="input" value={adjBaru.jenis} onChange={(e) => setAdjBaru({ ...adjBaru, jenis: e.target.value })} disabled={busy}>
               <option value="long">Long shift (tambahan)</option><option value="geser">Geser shift</option>

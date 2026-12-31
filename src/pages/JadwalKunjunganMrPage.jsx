@@ -6,6 +6,7 @@ import { isReportsEmail } from '../config/access';
 import { BULAN_MR, wilayahTriwulan, diWilayahTriwulan } from '../lib/jadwalKunjunganMr';
 import { muatKonteksJadwalMr, buatJadwalKunjunganMr } from '../lib/jadwalKunjunganMrService';
 import { jumlahHari } from '../lib/jadwalShift';
+import PilihTanggal from '../components/PilihTanggal';
 
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 let kunciBaris = 0;
@@ -126,9 +127,6 @@ export default function JadwalKunjunganMrPage() {
 
       <div className="card">
         <div className="card-title">Susun Tanggal, Jam, Lokasi</div>
-        <datalist id="lokasi-mr">
-          {(konteks?.lokasi || []).map((l) => <option key={l.nama} value={l.nama} />)}
-        </datalist>
         <div style={{ overflowX: 'auto' }}>
           <table className="table">
             <thead>
@@ -138,18 +136,24 @@ export default function JadwalKunjunganMrPage() {
               {baris.map((b) => (
                 <tr key={b.id}>
                   <td>
-                    <input className="input" type="number" min="1" max={hariMaks} value={b.hari}
-                      disabled={busy} style={{ width: 70 }}
-                      onChange={(e) => ubah(b.id, 'hari', Math.max(1, Math.min(hariMaks, Number(e.target.value) || 1)))} />
+                    <PilihTanggal bulan={bulan} tahun={tahun} hari={b.hari} disabled={busy}
+                      label={`Tanggal kunjungan ${BULAN_MR[bulan]} ${tahun}`}
+                      onChange={(hari) => ubah(b.id, 'hari', hari)} />
                   </td>
                   <td>
                     <input className="input" type="time" value={b.jam} disabled={busy}
                       onChange={(e) => ubah(b.id, 'jam', e.target.value || '09:00')} />
                   </td>
                   <td>
-                    <input className="input" list="lokasi-mr" value={b.lokasi} disabled={busy}
-                      placeholder="Pilih lokasi" style={{ minWidth: 320 }}
-                      onChange={(e) => ubah(b.id, 'lokasi', e.target.value)} />
+                    <select className="input" value={b.lokasi} disabled={busy}
+                      aria-label="Pilih lokasi"
+                      style={{ minWidth: 280, minHeight: 48, fontSize: 16, padding: '10px 12px' }}
+                      onChange={(e) => ubah(b.id, 'lokasi', e.target.value)}>
+                      <option value="">Pilih lokasi</option>
+                      {(konteks?.lokasi || []).map((l) => (
+                        <option key={l.nama} value={l.nama}>{l.nama}</option>
+                      ))}
+                    </select>
                     {b.lokasi && !diWilayahTriwulan(b.lokasi, bulan) && (
                       <div className="muted">Di luar wilayah {wilayah.label}: 3M tidak diisi bulan ini.</div>
                     )}
