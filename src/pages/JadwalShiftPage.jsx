@@ -8,6 +8,7 @@ import {
   daftarAcuanShift, simpanAcuanShift, hapusAcuanShift,
   infoAcuanUntuk, buatJadwalShift, periodeSebelumnya,
 } from '../lib/jadwalShiftService';
+import StatusDataBersama from '../components/StatusDataBersama';
 
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -65,7 +66,7 @@ export default function JadwalShiftPage() {
     setBusy(true); setError(null);
     try {
       const r = await simpanAcuanShift(fileAcuan);
-      showToast(`Acuan Shift ${BULAN_SHIFT[r.bulan]} ${r.tahun} tersimpan (${r.sumber === 'drive' ? 'Drive' : 'lokal'}): ${r.reguler.length} personil reguler`);
+      showToast(r.peringatan || `Acuan Shift ${BULAN_SHIFT[r.bulan]} ${r.tahun} tersimpan di Drive Bersama: ${r.reguler.length} personil reguler`, Boolean(r.peringatan));
       setFileAcuan(null);
       if (fileRef.current) fileRef.current.value = '';
       await muatAcuan(); await muatInfo();
@@ -115,9 +116,11 @@ export default function JadwalShiftPage() {
           Upload file shift bulan sebelumnya sekali; pola akhir bulan itu dan klasemen pengganti liburnya
           jadi acuan generate bulan berikutnya. Hasil generate tersimpan otomatis sebagai acuan bulan
           berikutnya, jadi bulan depan tinggal generate lagi.
-          {acuan?.sumber === 'drive' && ' Acuan tersimpan di Drive (subfolder Shift di folder template ECS3).'}
+          {acuan?.sumber === 'bersama' && ' Acuan tersimpan di Drive Bersama Reports.'}
           {acuan?.catatan && ` ${acuan.catatan}`}
         </div>
+        <StatusDataBersama belumBersama={acuan?.belumBersama?.length || 0}
+          onSelesai={async () => { await muatAcuan(); await muatInfo(); }} />
         {acuan?.daftar?.length > 0 && (
           <div style={{ overflowX: 'auto', marginBottom: 14 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
@@ -130,7 +133,7 @@ export default function JadwalShiftPage() {
                 {acuan.daftar.map((d) => (
                   <tr key={`${d.tahun}-${d.bulan}`} style={{ borderTop: '1px solid var(--border-soft)' }}>
                     <td style={{ padding: '6px 8px 6px 0' }}>{BULAN_SHIFT[d.bulan]} {d.tahun}</td>
-                    <td style={{ padding: '6px 8px' }}>{d.nama}</td>
+                    <td style={{ padding: '6px 8px' }}>{d.nama}{d.belumBersama ? ' — BELUM BERSAMA (hanya di browser ini/folder lama)' : ''}</td>
                     <td style={{ padding: '6px 0 6px 8px', textAlign: 'right' }}>
                       <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => hapusAcuan(d.bulan, d.tahun)}>Hapus</button>
                     </td>

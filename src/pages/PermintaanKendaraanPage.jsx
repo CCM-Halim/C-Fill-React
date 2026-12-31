@@ -8,6 +8,7 @@ import {
   namaFilePdf, normalisasiKeberangkatan, teksPeserta,
 } from '../lib/permintaanKendaraan';
 import { buatPdfKendaraan } from '../lib/permintaanKendaraanPdf';
+import { catatLogReports } from '../lib/dataBersamaService';
 import logoUrl from '../assets/kcic-logo.jpg';
 import ttdUrl from '../assets/tanda-tangan-manager.jpg';
 
@@ -76,6 +77,7 @@ export default function PermintaanKendaraanPage() {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       showToast(`PDF ${namaFilePdf(isian)} dibuat`);
+      await catatLogReports('Form Kendaraan', 'Generate PDF permintaan kendaraan', namaFilePdf(isian));
     } catch (e) {
       showToast(`Gagal membuat PDF: ${e.message || e}`, true);
     } finally {

@@ -5,6 +5,7 @@ import { useToast } from '../components/Toast';
 import { isReportsEmail } from '../config/access';
 import { BULAN_ECS3 } from '../lib/ecs3';
 import { buatEcs3, daftarEcs2, simpanEcs2, hapusEcs2, ECS3_TEMPLATE_FILE_ID } from '../lib/ecs3Service';
+import StatusDataBersama from '../components/StatusDataBersama';
 
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -62,7 +63,7 @@ export default function Ecs3Page() {
     setBusyAcuan(true); setAcuanError(null);
     try {
       const r = await simpanEcs2(tahunUpload, fileEcs2);
-      showToast(`ECS2 ${r.tahun} tersimpan (${r.sumber === 'drive' ? 'Drive' : 'lokal'}): ${r.totalItem} item, ${r.terjadwal} terjadwal dalam setahun`);
+      showToast(r.peringatan || `ECS2 ${r.tahun} tersimpan di Drive Bersama: ${r.totalItem} item, ${r.terjadwal} terjadwal dalam setahun. Akun Reports lain bisa melihatnya.`, Boolean(r.peringatan));
       setFileEcs2(null);
       if (fileEcs2Ref.current) fileEcs2Ref.current.value = '';
       setTahun(tahunUpload);
@@ -117,9 +118,11 @@ export default function Ecs3Page() {
           ECS2 adalah rencana pekerjaan tahunan. Upload sekali untuk tiap tahun: ECS2 2027 menjadi acuan
           item ECS3 bulan-bulan 2027, ECS2 2028 untuk 2028, dan seterusnya. Item tambahan di ECS2 tahun
           itu otomatis ikut ke ECS3, hanya item yang terjadwal pada bulan tersebut yang tampil.
-          {acuan?.sumber === 'drive' && ' Acuan tersimpan di Drive (subfolder ECS2 di folder template ECS3), jadi dipakai semua bulan dan akun Reports.'}
+          {acuan?.sumber === 'bersama' && ' Acuan tersimpan di Drive Bersama Reports, jadi dipakai semua bulan dan akun Reports.'}
           {acuan?.catatan && ` ${acuan.catatan}`}
         </div>
+
+        <StatusDataBersama belumBersama={acuan?.belumBersama?.length || 0} onSelesai={muatAcuan} />
 
         {acuanError && (
           <div className="muted" role="alert" style={{ marginBottom: 12, color: '#B4302F', whiteSpace: 'pre-wrap' }}>{acuanError}</div>
@@ -140,7 +143,7 @@ export default function Ecs3Page() {
                 {acuan.daftar.map((d) => (
                   <tr key={d.tahun} style={{ borderTop: '1px solid var(--border-soft)' }}>
                     <td style={{ padding: '6px 8px 6px 0' }}><strong>ECS2 {d.tahun}</strong></td>
-                    <td style={{ padding: '6px 8px' }}>{d.nama}</td>
+                    <td style={{ padding: '6px 8px' }}>{d.nama}{d.belumBersama ? ' — BELUM BERSAMA (hanya di browser ini/folder lama)' : ''}</td>
                     <td style={{ padding: '6px 8px' }}>{d.diperbarui ? new Date(d.diperbarui).toLocaleString('id-ID') : '-'}</td>
                     <td style={{ padding: '6px 0 6px 8px', textAlign: 'right' }}>
                       <button type="button" className="btn btn-secondary" disabled={busyAcuan} onClick={() => hapusAcuan(d.tahun)}>
