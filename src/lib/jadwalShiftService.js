@@ -121,6 +121,11 @@ export async function hapusAcuanShift(bulan, tahun) {
   return { sumber: 'lokal' };
 }
 
+/** Buffer acuan shift periode itu (Drive dulu, lalu lokal), atau null. */
+export async function ambilAcuanShift(bulan, tahun) {
+  return ambilBuffer(bulan, tahun);
+}
+
 async function ambilBuffer(bulan, tahun) {
   const drive = await daftarDrive().catch(() => null);
   const target = drive?.find((f) => f.bulan === bulan && f.tahun === tahun);
