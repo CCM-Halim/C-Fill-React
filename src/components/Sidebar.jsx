@@ -61,6 +61,7 @@ const REPORTS_GROUP = {
     { to: '/kpi-kertas-kerja', icon: IconClipboard, label: 'KPI Kertas Kerja' },
     { to: '/jadwal-shift', icon: IconClipboard, label: 'Jadwal Shift' },
     { to: '/jadwal-kunjungan-mr', icon: IconClipboard, label: 'Jadwal Kunjungan MR' },
+    { to: '/log-aktivitas', icon: IconClipboard, label: 'Log Aktivitas' },
   ],
 };
 
