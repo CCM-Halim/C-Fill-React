@@ -28,8 +28,9 @@ export default function KelolaDashboardModal({ onClose, onSaved }) {
   async function simpan() {
     setBusy(true); setError(null); setOk(null);
     try {
-      await setJadwalKunjunganOverride(bulan, tahun, link);
-      setOk(`Link jadwal ${BULAN[bulan]} ${tahun} tersimpan.`);
+      const hasil = await setJadwalKunjunganOverride(bulan, tahun, link);
+      setOk(`Link jadwal ${BULAN[bulan]} ${tahun} tersimpan.`
+        + (hasil?.peringatan ? ` Peringatan: ${hasil.peringatan}` : ''));
       setLink('');
       await muat();
       onSaved && onSaved();
