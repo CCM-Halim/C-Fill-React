@@ -3,7 +3,10 @@
  * siapa yang bertugas pada shift tertentu di tanggal tertentu.
  *
  * Tata letak sheet: baris header berisi tanggal "01/11", "02/11", ... ; di bawahnya
- * satu baris per orang (nama di kolom B) dengan kode shift per tanggal:
+ * satu baris per orang dengan kode shift per tanggal. Kolom nama dicari dari
+ * header "Nama" karena dua layout sama-sama dipakai: contoh September 2026
+ * nama di kolom B (NIP C, kontak D, tanggal mulai E), sedangkan hasil
+ * generate Jadwal Shift nama di kolom C (NIP D, kontak E, tanggal mulai F).
  *   P = Pagi (08:00-16:00)   S = Siang (16:00-22:00)   M = Malam (22:00-08:00)
  *   L = Libur, C = Cuti, kosong/lainnya = tidak bertugas.
  *   "PM" (muncul di baris sebagian orang) dianggap Pagi + Malam.
@@ -44,8 +47,40 @@ export function kodeKeShift(kode) {
 }
 
 function cocokTanggal(sel, hari, bulan) {
-  const m = String(sel || '').trim().match(/^(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?:\D|$)/);
-  return !!m && Number(m[1]) === hari && Number(m[2]) === bulan;
+  const teks = String(sel || '').trim();
+  const m = teks.match(/^(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?:\D|$)/);
+  if (m) return Number(m[1]) === hari && Number(m[2]) === bulan;
+  const iso = teks.match(/^(20\d{2})-(\d{1,2})-(\d{1,2})/);
+  return !!iso && Number(iso[3]) === hari && Number(iso[2]) === bulan;
+}
+
+function selTanggal(sel) {
+  const teks = String(sel || '').trim();
+  return /^\d{1,2}\s*[\/\-.]\s*\d{1,2}(?:\D|$)/.test(teks)
+    || /^20\d{2}-\d{1,2}-\d{1,2}/.test(teks);
+}
+
+/**
+ * Peta layout Shift BIPO dari rows mentah: baris header tanggal + kolom nama.
+ * Diekspor supaya hitungKehadiran laporan bulanan memakai aturan yang sama.
+ */
+export function petaShiftBipoRows(rows) {
+  let hdr = -1;
+  let kolomNama = 1;
+  for (let r = 0; r < (rows || []).length && hdr < 0; r++) {
+    const row = rows[r] || [];
+    const adaTanggal = row.filter(selTanggal).length;
+    if (adaTanggal >= 10) {
+      hdr = r;
+      const k = row.findIndex((c) => /^nama$/i.test(String(c || '').trim()));
+      if (k >= 0) kolomNama = k;
+    }
+  }
+  return { hdr, kolomNama };
+}
+
+export function labelTotalShiftBipo(nama) {
+  return /^(shift\s+(malam|siang|pagi)|libur)\b/i.test(String(nama || '').trim());
 }
 
 /**
@@ -56,15 +91,8 @@ export function personilPadaShift(rows, tanggal, shift) {
   const hari = tanggal.getDate();
   const bulan = tanggal.getMonth() + 1;
 
-  let hdr = -1, kol = -1;
-  for (let r = 0; r < rows.length && hdr < 0; r++) {
-    const row = rows[r] || [];
-    const adaTanggal = row.filter((c) => /^\d{1,2}\s*\/\s*\d{1,2}/.test(String(c || '').trim())).length;
-    if (adaTanggal >= 10) {
-      hdr = r;
-      kol = row.findIndex((c) => cocokTanggal(c, hari, bulan));
-    }
-  }
+  const { hdr, kolomNama } = petaShiftBipoRows(rows);
+  const kol = hdr < 0 ? -1 : (rows[hdr] || []).findIndex((c) => cocokTanggal(c, hari, bulan));
   if (hdr < 0) return { error: 'Baris tanggal tidak ditemukan di sheet Shift BIPO.' };
   if (kol < 0) return { error: `Tanggal ${String(hari).padStart(2, '0')}/${String(bulan).padStart(2, '0')} tidak ada di sheet Shift BIPO.` };
 
@@ -72,12 +100,16 @@ export function personilPadaShift(rows, tanggal, shift) {
   const orang = [];
   for (let r = hdr + 1; r < rows.length; r++) {
     const row = rows[r] || [];
-    const n = String(row[1] || '').trim();
-    if (!n) break;
+    const n = String(row[kolomNama] || '').trim();
+    if (!n || labelTotalShiftBipo(n)) break;
     if (kodeKeShift(row[kol]).includes(shift)) {
       nama.push(n);
-      // Kolom C = NIP, kolom D = Contact person (nomor telepon)
-      orang.push({ nama: n, nip: String(row[2] || '').trim(), kontak: String(row[3] || '').trim() });
+      // NIP dan kontak selalu dua kolom sesudah nama pada kedua layout.
+      orang.push({
+        nama: n,
+        nip: String(row[kolomNama + 1] || '').trim(),
+        kontak: String(row[kolomNama + 2] || '').trim(),
+      });
     }
   }
   return { nama, orang };

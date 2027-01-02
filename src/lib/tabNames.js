@@ -61,7 +61,28 @@ export function nameVariants(fileName) {
 
 /** Buang semua spasi + samakan huruf kecil. */
 export function normalizeName(s) {
-  return String(s || '').replace(/\s+/g, '').toLowerCase();
+  return String(s || '').replace(/[^a-z0-9]+/gi, '').toLowerCase();
+}
+
+/** Kandidat nama tab Shift BIPO yang wajar di file jadwal/shift. */
+export const TAB_SHIFT_BIPO = ['Shift BIPO', 'Shift-BIPO', 'Shift Bipo', 'BIPO'];
+
+const BULAN_TAB = ['januari','februari','maret','april','mei','juni','juli','agustus','september','oktober','november','desember'];
+
+/**
+ * Akhiran periode pada nama tab, mis. "Shift BIPO Januari 2027",
+ * "Shift BIPO - 01/2027", "Jadwal Kunjungan MR (Januari)".
+ * Sengaja hanya menerima sisa yang jelas periode/tahun supaya tab lain
+ * yang kebetulan berawalan sama tidak ikut terpilih.
+ */
+export function isPeriodSuffixVariant(tabName, expected) {
+  const a = normalizeName(tabName);
+  const b = normalizeName(expected);
+  if (!a || !b || a === b || !a.startsWith(b)) return false;
+  const sisa = a.slice(b.length);
+  if (/^(20\d{2}|\d{1,2}20\d{2}|20\d{2}\d{1,2})$/.test(sisa)) return true;
+  return BULAN_TAB.some((bulan) => sisa === bulan
+    || (sisa.startsWith(bulan) && /^20\d{2}$/.test(sisa.slice(bulan.length))));
 }
 
 /**
@@ -123,7 +144,11 @@ export function matchTabName(titles, expectedTabName) {
   const m3 = titles.find((t) => isShortSuffixVariant(t, exp));
   if (m3) return m3;
 
-  // 4. Salah satu cuma versi terpotong 31 karakter.
+  // 4. Akhiran periode, mis. "Shift BIPO Januari 2027".
+  const mPeriode = titles.find((t) => isPeriodSuffixVariant(t, exp));
+  if (mPeriode) return mPeriode;
+
+  // 5. Salah satu cuma versi terpotong 31 karakter.
   const m4 = titles.find((t) => isTruncatedVariant(t, exp));
   if (m4) return m4;
 

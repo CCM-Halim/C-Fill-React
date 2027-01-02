@@ -914,10 +914,10 @@ export async function readRawRange(spreadsheetId, tabName, range) {
  *   - alias nama kategori yang memang dipakai beda di sebagian file
  *     "Telephone AG (3,6M)"          <- "Telephone dan Softswitch AG (3M, 6M)"
  *
- * HASILNYA DI-CACHE, TERMASUK KEGAGALANNYA - kalau dulu gagal lalu sekarang
- * pakai nama asli, tiap submit akan menembak Sheets dengan tab yang tidak ada
- * dan error "Unable to parse range" muncul berulang. Sekarang kegagalan
- * dilempar SEKALI dengan daftar tab yang benar-benar ada.
+ * Hasil BERHASIL di-cache. Kegagalan TIDAK di-cache: admin bisa menambahkan
+ * atau mengganti nama tab (mis. sheet "Shift BIPO" yang tadinya belum ada)
+ * lalu mencoba lagi tanpa harus memuat ulang aplikasi. Kegagalan selalu
+ * menyebut daftar tab yang benar-benar ada.
  *
  * `expected` boleh berupa array (nama utama + alias) - dicoba berurutan.
  */
@@ -931,10 +931,7 @@ export async function resolveTabName(spreadsheetId, expected) {
 
   const cacheKey = spreadsheetId + '|' + kandidat.join('\u0000');
   const cached = tabNameCache.get(cacheKey);
-  if (cached) {
-    if (cached.error) throw new Error(cached.error);
-    return cached.tab;
-  }
+  if (cached) return cached.tab;
 
   const meta = await sheetsFetch(`/${spreadsheetId}?fields=sheets.properties`);
   const titles = meta.sheets.map((s) => s.properties.title);
@@ -948,7 +945,6 @@ export async function resolveTabName(spreadsheetId, expected) {
   const pesan = `Tab "${kandidat.join('" / "')}" tidak ada di spreadsheet ini. ` +
     `Tab yang benar-benar ada (${titles.length}): ${titles.join(' | ')}. ` +
     `Perbaiki nama tab di file Drive-nya, atau samakan "sheetName" di config kategori.`;
-  tabNameCache.set(cacheKey, { error: pesan });
   throw new Error(pesan);
 }
 

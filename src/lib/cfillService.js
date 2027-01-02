@@ -18,6 +18,7 @@ import { summarizeJadwal } from './jadwalProgress';
 import { parseGangguanRows, summarizeGangguan } from './gangguanLog';
 import { tandaiSudahDiisi, pernahTerisi } from './entryExitMemory';
 import { cocokBulanIni } from './entryExitMatch';
+import { matchTabNameFromCandidates, TAB_SHIFT_BIPO } from './tabNames';
 
 // Struktur sheet "Lembar Verifikasi Pekerjaan" (boilerplate, sama di semua 69
 // file site): baris 6 = Januari, step 1/bulan, kolom C = Tanggal, D = Nama
@@ -609,22 +610,42 @@ async function tulisJadwalConfig(config) {
  * dengan struktur nama yang pas persis. Sekali di-set, getJadwalKunjunganBulanIni
  * pakai file ini LANGSUNG (skip pencarian folder bulanan sama sekali).
  * Link dicek dulu (harus Google Sheets yang bisa dibuka & punya tab jadwal)
- * supaya link salah tidak merusak Dashboard.
+ * supaya link salah tidak merusak Dashboard. Sheet "Shift BIPO" TIDAK wajib
+ * untuk menyimpan link: tanpa sheet itu Progress Perawatan tetap jalan,
+ * hanya kartu Personil Bertugas yang tidak bisa tampil — itu dikembalikan
+ * sebagai peringatan, bukan kegagalan.
  */
 export async function setJadwalKunjunganOverride(bulanIndex, tahun, driveLinkOrId) {
   const fileId = extractDriveFileId(driveLinkOrId);
   if (!fileId) throw new Error('Link/ID Google Sheets tidak valid.');
 
+  let tabs;
   try {
-    await resolveTabName(fileId, ['Jadwal Kunjungan MR', 'Jadwal Kunjungan MR New', 'jadwal kunjungan MR New']);
+    tabs = await listSheetTabs(fileId);
+    const jadwal = matchTabNameFromCandidates(tabs,
+      ['Jadwal Kunjungan MR', 'Jadwal Kunjungan MR New', 'jadwal kunjungan MR New']);
+    if (!jadwal.tab) {
+      throw new Error(
+        `Tab "Jadwal Kunjungan MR" tidak ada di spreadsheet ini. ` +
+        `Tab yang benar-benar ada (${tabs.length}): ${tabs.join(' | ')}.`
+      );
+    }
   } catch (e) {
     throw new Error('Link tidak bisa dipakai: ' + e.message);
   }
 
+  const shift = matchTabNameFromCandidates(tabs, TAB_SHIFT_BIPO);
+  const peringatan = shift.tab ? null
+    : `Sheet "Shift BIPO" tidak ada di spreadsheet ini, jadi kartu Personil Bertugas ` +
+      `tidak akan tampil untuk bulan ini. Link tetap tersimpan dan Progress Perawatan ` +
+      `tetap jalan. Tab yang ada (${tabs.length}): ${tabs.join(' | ')}. ` +
+      `Tambahkan sheet bernama "Shift BIPO" (pola shift bulan itu) ke spreadsheet ini ` +
+      `supaya Personil Bertugas ikut tampil.`;
+
   const config = await getJadwalConfig();
   config[`${tahun}-${bulanIndex + 1}`] = fileId;
   await tulisJadwalConfig(config);
-  return { success: true };
+  return { success: true, peringatan, tabs, tabShift: shift.tab };
 }
 
 /** Hapus override 1 bulan - Dashboard kembali mencari file di folder bulanan. */

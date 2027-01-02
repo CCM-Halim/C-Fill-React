@@ -16,7 +16,7 @@
 import { computePeriodProgress, parsePeriodTags, isFinished, PERIODS } from './jadwalProgress.js';
 import { parseTanggalJadwal, sameDay } from './rencanaKerja.js';
 import { STATUS, STATUS_LABEL, parseTanggal } from './gangguanLog.js';
-import { personilPadaShift } from './shiftBipo.js';
+import { personilPadaShift, petaShiftBipoRows, labelTotalShiftBipo } from './shiftBipo.js';
 
 export const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
   'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -135,19 +135,18 @@ export function pekerjaanLuarRencana(items, { bulanIdx, tahun }) {
  */
 export function hitungKehadiran(rows, { bulanIdx, tahun }) {
   const bulan = bulanIdx + 1;
-  let hdr = -1;
+  const { hdr, kolomNama } = petaShiftBipoRows(rows);
   let kolomTanggal = []; // [{kol, hari}]
-  for (let r = 0; r < (rows || []).length && hdr < 0; r++) {
-    const row = rows[r] || [];
-    const cocok = [];
-    row.forEach((c, kol) => {
-      const m = String(c || '').trim().match(/^(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?:\D|$)/);
-      if (m && Number(m[2]) === bulan) cocok.push({ kol, hari: Number(m[1]) });
+  if (hdr >= 0) {
+    (rows[hdr] || []).forEach((c, kol) => {
+      const teks = String(c || '').trim();
+      const m = teks.match(/^(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?:\D|$)/);
+      const iso = teks.match(/^20\d{2}-(\d{1,2})-(\d{1,2})/);
+      if (m && Number(m[2]) === bulan) kolomTanggal.push({ kol, hari: Number(m[1]) });
+      else if (iso && Number(iso[1]) === bulan) kolomTanggal.push({ kol, hari: Number(iso[2]) });
     });
-    const adaTanggal = row.filter((c) => /^\d{1,2}\s*\/\s*\d{1,2}/.test(String(c || '').trim())).length;
-    if (adaTanggal >= 10 && cocok.length > 0) {
-      hdr = r;
-      kolomTanggal = cocok;
+    if (!kolomTanggal.length) {
+      return { daftar: [], peringatan: [], error: `Baris tanggal bulan ${BULAN_ID[bulanIdx]} tidak ditemukan di sheet Shift BIPO.` };
     }
   }
   if (hdr < 0) {
@@ -158,8 +157,8 @@ export function hitungKehadiran(rows, { bulanIdx, tahun }) {
   const kodeAsing = new Set();
   for (let r = hdr + 1; r < rows.length; r++) {
     const row = rows[r] || [];
-    const nama = String(row[1] || '').trim();
-    if (!nama) break; // sama seperti personilPadaShift: berhenti di baris tanpa nama
+    const nama = String(row[kolomNama] || '').trim();
+    if (!nama || labelTotalShiftBipo(nama)) break;
     const hadir = new Set();
     const cuti = new Set();
     const sakit = new Set();

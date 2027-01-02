@@ -11,6 +11,7 @@ import { ekstrakItemTeksPdf } from './pdfTeks';
 import { catatLogReports } from './dataBersamaService';
 import { cariSpreadsheetJadwalBulan, getAllLogGangguan } from './cfillService';
 import { resolveTabName, readRawRange } from './sheetsApi';
+import { TAB_SHIFT_BIPO } from './tabNames';
 import { parseJadwalItems } from './jadwalProgress';
 import {
   ringkasProgress, pekerjaanLuarRencana, hitungKehadiran,
@@ -62,7 +63,7 @@ export async function muatDataLaporan(bulanIdx, tahun, onStatus = () => {}) {
   let personel = [];
   let shiftRows = null; // dipakai lagi untuk jumlah shift malam per tanggal CP
   try {
-    const tabShift = await resolveTabName(jadwalId, ['Shift BIPO']);
+    const tabShift = await resolveTabName(jadwalId, TAB_SHIFT_BIPO);
     shiftRows = await readRawRange(jadwalId, tabShift, 'A1:AL40');
     const kehadiran = hitungKehadiran(shiftRows, { bulanIdx, tahun });
     if (kehadiran.error) peringatan.push(kehadiran.error);

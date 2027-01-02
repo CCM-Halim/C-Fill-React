@@ -9,6 +9,7 @@ import { resolveTabName, readRawRange } from './sheetsApi';
 import { listFilesInFolder } from './driveApi';
 import { cariSpreadsheetJadwalBulan } from './cfillService';
 import { SHIFT_LIST, shiftSekarang, personilPadaShift, cocokkanFoto } from './shiftBipo';
+import { TAB_SHIFT_BIPO } from './tabNames';
 
 const SMARTCARD_FOLDER_ID =
   import.meta.env.VITE_SMARTCARD_FOLDER_ID || '1wQiU7pt1NGLyMzPCVYTapuukQB1zVcT_';
@@ -34,10 +35,22 @@ export async function getPersonilBertugas(now = new Date()) {
   }
 
   const rowsPerBulan = new Map();
+  const errorPerBulan = new Map();
   for (const [kunci, d] of bulanUnik) {
-    const id = await cariSpreadsheetJadwalBulan(d.getMonth(), d.getFullYear());
-    const tab = await resolveTabName(id, ['Shift BIPO']);
-    rowsPerBulan.set(kunci, await readRawRange(id, tab, 'A1:AL40'));
+    try {
+      const id = await cariSpreadsheetJadwalBulan(d.getMonth(), d.getFullYear());
+      const tab = await resolveTabName(id, TAB_SHIFT_BIPO);
+      rowsPerBulan.set(kunci, await readRawRange(id, tab, 'A1:AP40'));
+    } catch (e) {
+      // Sheet Shift BIPO belum ada bukan kegagalan Dashboard: Progress
+      // Perawatan tetap jalan, kartu ini saja yang menjelaskan kekurangannya
+      // (pesan resolveTabName menyebut tab yang benar-benar ada).
+      errorPerBulan.set(kunci,
+        `${e.message || e} Personil Bertugas tidak bisa tampil sampai sheet ` +
+        `"Shift BIPO" ditambahkan ke spreadsheet jadwal bulan itu; ` +
+        `Progress Perawatan tidak terpengaruh.`);
+      rowsPerBulan.set(kunci, []);
+    }
   }
 
   let files = [];
@@ -48,7 +61,13 @@ export async function getPersonilBertugas(now = new Date()) {
   let error = null;
   for (const sh of SHIFT_LIST) {
     const d = info.tanggal[sh.kode];
-    const rows = rowsPerBulan.get(`${d.getFullYear()}-${d.getMonth()}`);
+    const kunciBulan = `${d.getFullYear()}-${d.getMonth()}`;
+    if (errorPerBulan.has(kunciBulan)) {
+      error = errorPerBulan.get(kunciBulan);
+      shifts[sh.kode] = [];
+      continue;
+    }
+    const rows = rowsPerBulan.get(kunciBulan);
     const hasil = personilPadaShift(rows, d, sh.kode);
     if (hasil.error) { error = hasil.error; shifts[sh.kode] = []; continue; }
     shifts[sh.kode] = hasil.orang.map(({ nama, nip, kontak }) => {

@@ -6,6 +6,7 @@
  * bulan tujuan (isi pola bulan itu), sheet shift lain dibuang.
  */
 import { BULAN_MR, LOKASI_CCTV } from './jadwalKunjunganMr.js';
+import { matchTabNameFromCandidates, TAB_SHIFT_BIPO } from './tabNames.js';
 
 const HEADER = ['No', 'Hari & Tanggal', 'Jam', 'lokasi MR - ECS3', 'Kegiatan',
   'Detail Pekerjaan', 'PIC Checksheet', 'Temuan', 'Realisasi',
@@ -80,9 +81,14 @@ export async function tulisJadwalMr({ bulan, tahun, baris, shiftBuffer = null })
   const wb = new ExcelJS.Workbook();
   if (shiftBuffer) {
     await wb.xlsx.load(shiftBuffer);
+    // Nama sheet acuan bisa varian wajar ("Shift BIPO Januari 2027",
+    // "Shift-BIPO"): pertahankan sheet itu dan samakan namanya persis
+    // "Shift BIPO" supaya Dashboard/Laporan menemukannya. Sheet lain dibuang.
+    const cocok = matchTabNameFromCandidates(wb.worksheets.map((w) => w.name), TAB_SHIFT_BIPO);
     for (const ws of [...wb.worksheets]) {
-      if (ws.name !== 'Shift BIPO') wb.removeWorksheet(ws.id);
+      if (ws.name !== cocok.tab) wb.removeWorksheet(ws.id);
     }
+    if (cocok.tab && cocok.tab !== 'Shift BIPO') wb.getWorksheet(cocok.tab).name = 'Shift BIPO';
   }
 
   const ws = wb.addWorksheet('Jadwal Kunjungan MR', { views: [{ state: 'frozen', xSplit: 4, ySplit: 2 }] });
@@ -183,10 +189,20 @@ export async function tulisJadwalMr({ bulan, tahun, baris, shiftBuffer = null })
   });
 
   if (!wb.getWorksheet('Shift BIPO')) {
+    // Struktur kosong tetap bernama persis "Shift BIPO" dengan header
+    // tanggal bulan tujuan (layout contoh September: B Nama, C NIP,
+    // D Contact person, tanggal mulai E) supaya tab-nya dikenali dan
+    // tinggal diisi pola shiftnya.
     const bipo = wb.addWorksheet('Shift BIPO');
     bipo.getCell(5, 2).value = 'Nama';
     bipo.getCell(5, 3).value = 'NIP';
     bipo.getCell(5, 4).value = 'Contact person';
+    const jumlahHari = new Date(Date.UTC(tahun, bulan + 1, 0)).getUTCDate();
+    for (let d = 1; d <= jumlahHari; d++) {
+      const sel = bipo.getCell(5, 4 + d);
+      sel.value = new Date(Date.UTC(tahun, bulan, d));
+      sel.numFmt = 'dd"/"mm';
+    }
   } else {
     wb.getWorksheet('Shift BIPO').orderNo = 99;
   }
