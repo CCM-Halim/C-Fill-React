@@ -134,3 +134,39 @@ test('lokasi CCTV dari sheet contoh masuk daftar, kelompok menentukan 3M', () =>
   ], 0);
   assert.equal(kegiatanLokasi('Halim Station-4', 0, freq).kegiatan, '1M, 3M, 6M');
 });
+
+test('workbook: sheet Shift BIPO varian nama disamakan persis, isi dipertahankan', async () => {
+  const ExcelJS = (await import('exceljs')).default;
+  const acuan = new ExcelJS.Workbook();
+  const bipo = acuan.addWorksheet('Shift BIPO Januari 2027');
+  bipo.getCell('C5').value = 'Nama';
+  bipo.getCell('C6').value = 'Satu';
+  acuan.addWorksheet('PIC Laporan Shift').getCell('A1').value = 'buang';
+  const shiftBuffer = await acuan.xlsx.writeBuffer();
+  const { baris } = susunJadwalMr(
+    [{ hari: 1, jam: '09:00', lokasi: 'K6 + 352 Base Station' }],
+    { bulan: 0, ecs2Items: ecs2, personilShift: [{ nama: 'Satu', pola: ['P'] }], gangguan: [] },
+  );
+  const buffer = await tulisJadwalMr({ bulan: 0, tahun: 2027, baris, shiftBuffer });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  assert.ok(wb.getWorksheet('Shift BIPO'));
+  assert.equal(wb.getWorksheet('Shift BIPO Januari 2027'), undefined);
+  assert.equal(wb.getWorksheet('PIC Laporan Shift'), undefined);
+  assert.equal(wb.getWorksheet('Shift BIPO').getCell('C6').value, 'Satu');
+});
+
+test('workbook tanpa acuan shift: Shift BIPO struktur kosong berheader tanggal', async () => {
+  const { baris } = susunJadwalMr(
+    [{ hari: 1, jam: '09:00', lokasi: 'K6 + 352 Base Station' }],
+    { bulan: 0, ecs2Items: ecs2, personilShift: [{ nama: 'Satu', pola: ['P'] }], gangguan: [] },
+  );
+  const buffer = await tulisJadwalMr({ bulan: 0, tahun: 2027, baris, shiftBuffer: null });
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  const bipo = wb.getWorksheet('Shift BIPO');
+  assert.equal(bipo.getCell('B5').value, 'Nama');
+  assert.equal(bipo.getCell('E5').value.getUTCDate(), 1);
+  assert.equal(bipo.getCell('AI5').value.getUTCDate(), 31);
+});

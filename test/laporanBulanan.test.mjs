@@ -421,3 +421,16 @@ test('susunDetailCp: BIPO/jadwal tidak ada -> cadangan PDF + peringatan', () => 
   assert.match(r.peringatan[0], /diambil dari PDF \(10 orang\)/);
   assert.match(r.peringatan[1], /Lokasi CP .* diambil dari PDF/);
 });
+
+test('hitungKehadiran: layout hasil generate Jadwal Shift (nama kolom C)', () => {
+  const header = ['', '', 'Nama', 'NIP', 'Contact person',
+    ...Array.from({ length: 31 }, (_, i) => `${String(i + 1).padStart(2, '0')}/01`)];
+  const rows = [
+    header,
+    ['', '', 'Satu', '111', '0811', 'P', 'M', 'C', 'L', ...Array(27).fill('')],
+    ['', '', 'Shift Malam', '', '', 1, 1, 0, 0],
+  ];
+  const { daftar, error } = hitungKehadiran(rows, { bulanIdx: 0, tahun: 2027 });
+  assert.equal(error, null);
+  assert.deepEqual(daftar, [{ nama: 'Satu', upt: 'Halim', hadir: 2, cuti: 1, sakit: 0 }]);
+});

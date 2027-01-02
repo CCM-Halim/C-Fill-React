@@ -226,7 +226,20 @@ test('cat30: alias TIDAK membuat (1Y) cocok dengan (1M, 3M)', () => {
 // normalizeName
 // ---------------------------------------------------------------------------
 
-test('normalizeName: buang semua spasi & samakan huruf', () => {
-  assert.equal(normalizeName('  Grup 1  (1M,3M) '), 'grup1(1m,3m)');
+test('normalizeName: buang spasi/tanda baca & samakan huruf', () => {
+  assert.equal(normalizeName('  Grup 1  (1M,3M) '), 'grup11m3m');
+  assert.equal(normalizeName('Shift-BIPO'), normalizeName('Shift BIPO'));
   assert.equal(normalizeName(null), '');
+});
+
+test('Shift BIPO: varian spasi/kapital/tanda hubung/akhiran periode ketemu', async () => {
+  const { TAB_SHIFT_BIPO, isPeriodSuffixVariant } = await import('../src/lib/tabNames.js');
+  for (const nama of ['Shift BIPO', 'shift bipo', 'ShiftBIPO', 'Shift-BIPO',
+    'Shift BIPO Januari 2027', 'Shift BIPO - 01/2027', 'Shift BIPO (Januari)']) {
+    assert.equal(matchTabNameFromCandidates(['Jadwal Kunjungan MR', nama], TAB_SHIFT_BIPO).tab, nama, nama);
+  }
+  assert.equal(isPeriodSuffixVariant('Shift BIPO Januari 2027', 'Shift BIPO'), true);
+  // Tab lain yang hanya berawalan sama tidak boleh ikut terpilih.
+  assert.equal(matchTabNameFromCandidates(['Jadwal Kunjungan MR', 'Shift BIPO Cadangan Lama'], TAB_SHIFT_BIPO).tab, null);
+  assert.equal(matchTabNameFromCandidates(['Jadwal Kunjungan MR', 'Kode Perawatan'], TAB_SHIFT_BIPO).tab, null);
 });

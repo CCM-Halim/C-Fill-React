@@ -59,3 +59,19 @@ test('cocokkanFoto', () => {
   assert.equal(cocokkanFoto('Dandy', files), null);
   assert.equal(normNama('Adib.PDF'), 'adib');
 });
+
+test('personilPadaShift: layout hasil generate Jadwal Shift (nama kolom C)', () => {
+  const tgl = Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0') + '/01');
+  const rowsC = [
+    [], [], [], ['Hari'],
+    ['', '', 'Nama', 'NIP', 'Contact person', ...tgl],
+    ['', '', 'Satu', '111', '0811', 'P', 'M', ...Array(29).fill('L')],
+    ['', '', 'Dua', '222', '0822', 'M', 'P', ...Array(29).fill('L')],
+    ['', '', 'Shift Malam', '', '', 1, 1],
+  ];
+  assert.deepEqual(personilPadaShift(rowsC, new Date(2027, 0, 1), 'pagi').orang,
+    [{ nama: 'Satu', nip: '111', kontak: '0811' }]);
+  assert.deepEqual(personilPadaShift(rowsC, new Date(2027, 0, 2), 'malam').nama, ['Satu']);
+  // Label total tidak dianggap personil.
+  assert.deepEqual(personilPadaShift(rowsC, new Date(2027, 0, 1), 'malam').nama, ['Dua']);
+});
