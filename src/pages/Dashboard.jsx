@@ -23,6 +23,7 @@ export default function Dashboard() {
   const [logError, setLogError] = useState(null);
 
   const [kelolaOpen, setKelolaOpen] = useState(false);
+  const [versiJadwal, setVersiJadwal] = useState(0);
   const isAdmin = isAdminEmail(user?.email);
 
   const [periodModal, setPeriodModal] = useState(null); // { label, status, items }
@@ -73,6 +74,9 @@ export default function Dashboard() {
   };
 
   const muatJadwal = () => {
+    // Kartu Personil Bertugas ikut dimuat ulang: link jadwal yang baru
+    // disimpan bisa menunjuk file/sheet Shift BIPO yang berbeda.
+    setVersiJadwal((v) => v + 1);
     setJadwal(null); setJadwalError(null);
     getJadwalKunjunganBulanIni().then(setJadwal).catch((e) => setJadwalError(e.message));
   };
@@ -131,7 +135,7 @@ export default function Dashboard() {
           )}
         </div>
 
-        <div className="dash-cell dash-personil"><ErrorBoundary kecil nama="Personil bertugas"><PersonilBertugasCard /></ErrorBoundary></div>
+        <div className="dash-cell dash-personil"><ErrorBoundary kecil nama="Personil bertugas"><PersonilBertugasCard key={versiJadwal} /></ErrorBoundary></div>
 
         <div className="dash-cell dash-rencana"><ErrorBoundary kecil nama="Rencana kerja"><RencanaKerjaCard log={log} /></ErrorBoundary></div>
 
